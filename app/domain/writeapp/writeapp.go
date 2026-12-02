@@ -23,7 +23,9 @@ import (
 
 	"github.com/jroedel/reconcile-checks/app/sdk/page"
 	"github.com/jroedel/reconcile-checks/business/domain/check/checkbus"
+	"github.com/jroedel/reconcile-checks/business/domain/envelope/envelopebus"
 	"github.com/jroedel/reconcile-checks/business/domain/layout/layoutbus"
+	"github.com/jroedel/reconcile-checks/business/domain/payee/payeebus"
 	"github.com/jroedel/reconcile-checks/business/domain/print/printbus"
 	"github.com/jroedel/reconcile-checks/business/domain/settings/settingsbus"
 	"github.com/jroedel/reconcile-checks/business/types/money"
@@ -40,6 +42,11 @@ type Config struct {
 	Print    *printbus.Business
 	Settings *settingsbus.Business
 	Now      func() time.Time
+
+	// Payees keeps the addresses for envelopes, and Envelopes is the
+	// envelope a printed check is mailed in (docs/06, "The envelope").
+	Payees    *payeebus.Business
+	Envelopes *envelopebus.Business
 }
 
 // App holds the handlers.
@@ -54,6 +61,7 @@ func New(cfg Config) (*App, error) {
 	for name, file := range map[string]string{
 		"write":    "templates/write.html",
 		"printing": "templates/printing.html",
+		"envelope": "templates/envelope.html",
 	} {
 		if err := cfg.Render.Add(name, templates, file); err != nil {
 			return nil, err
@@ -83,6 +91,8 @@ type formView struct {
 	Payees   []string
 	Known    string // under Pay to: whether the payee is one the program knows (docs/06, "Payees")
 
+	EnvelopeLast bool // an envelope was printed last: are the checks back in the tray?
+
 	Questions []checkbus.Question
 	Answered  []string // code=value, carried to the next press
 
@@ -99,6 +109,10 @@ type formView struct {
 func (a *App) Write(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
 	v := formView{Form: fields{Account: q.Get("account")}}
+
+	// After an envelope, the checks went back into the tray by hand, and
+	// the printer won't notice if they didn't (docs/06, "The envelope").
+	v.EnvelopeLast = q.Get("envelope") != ""
 
 	switch {
 	case q.Get("printed") != "":
@@ -278,7 +292,9 @@ func (a *App) Printed(w http.ResponseWriter, r *http.Request) {
 
 	sent := a.cfg.Checks.SendOne(ctx, account, number)
 
-	http.Redirect(w, r, fmt.Sprintf("/?account=%s&printed=%d&sent=%s", url.QueryEscape(account), number, sent.Code()), http.StatusSeeOther)
+	// Then the envelope is offered (docs/06, "The envelope"); Next check
+	// there is the form, as Yes used to lead straight to.
+	http.Redirect(w, r, fmt.Sprintf("/checks/%s/%d/envelope?sent=%s", url.PathEscape(account), number, sent.Code()), http.StatusSeeOther)
 }
 
 // sendWithin is how long the press of Yes waits for Reconcile before it
@@ -682,7 +698,16 @@ func (a *App) known(ctx context.Context, account, payee string) string {
 		return ""
 	}
 
-	return a.line(known, last)
+	line := a.line(known, last)
+
+	// A payee with an address kept says so, whichever list knows them.
+	if a.cfg.Payees != nil {
+		if _, ok, err := a.cfg.Payees.Address(ctx, payee); err == nil && ok {
+			line += " Address kept for envelopes."
+		}
+	}
+
+	return line
 }
 
 // line is what the line under Pay to says for a payee known so, with the

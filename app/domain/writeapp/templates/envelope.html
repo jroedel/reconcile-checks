@@ -1,0 +1,88 @@
+{{define "title"}}Envelope for check {{.Data.Draft.Check.Number}} · Reconcile Checks{{end}}
+{{define "head"}}{{if .Data.Refresh}}<noscript><meta http-equiv="refresh" content="2"></noscript>{{end}}{{end}}
+{{define "scripts"}}<script type="module" src="{{asset "envelope.mjs"}}"></script>
+<script type="module" src="{{asset "printing.mjs"}}"></script>
+{{end}}
+{{define "content"}}
+{{with .Data}}
+{{if .Notice}}<p class="notice ok" role="status">{{.Notice}}</p>{{end}}
+
+<h1>Envelope for {{.Draft.Check.Payee}}?</h1>
+<p>Check {{.Draft.Check.Number}}, for {{.Draft.Check.Amount}}. <a href="{{.Next}}" id="next">Next check</a> skips the envelope.</p>
+
+{{if .Error}}<p class="notice" role="alert">{{.Error}}</p>{{end}}
+
+{{if .Printed}}
+{{if .Uncertain}}
+<p class="notice" role="alert">The printer stopped answering while the envelope was being sent, so it may or may not have printed. Look at the tray.</p>
+{{else if .Asked}}
+<p class="notice" role="alert">{{.Asked}}</p>
+{{else if .Sent.Job}}
+<p class="notice" role="status" id="job-status"{{if .Refresh}} data-url="{{.JobURL}}" data-printer="{{.Sent.Printer}}"{{end}}>{{.Sent.Printer}}: {{.State}}</p>
+{{end}}
+<p class="notice" role="alert" id="checks-back"><strong>Put the checks back in {{.Draft.Printer.Tray}}.</strong> If the envelope came out wrong, put in another and print it again below.</p>
+{{end}}
+
+<div class="write">
+<form method="post" action="{{.Again}}" class="write-form" id="envelope" data-account="{{.Draft.Check.Account}}">
+<input type="hidden" name="form_token" value="{{$.FormToken}}">
+
+<div class="field">
+<label for="address">To</label>
+<textarea id="address" name="address" rows="5" required{{if eq .Field "address"}} aria-invalid="true" autofocus{{end}}>{{.Address}}</textarea>
+<p class="hint">{{if .Draft.Kept}}The address last printed for {{.Draft.Check.Payee}}. {{end}}Up to five lines. Printing keeps it for the next envelope to {{.Draft.Check.Payee}}.</p>
+</div>
+
+{{if .Draft.Account.ReturnAddress}}
+<div class="field">
+<label><input type="checkbox" name="return" value="1"{{if .Return}} checked{{end}}{{if eq .Field "return"}} aria-invalid="true"{{end}}> Print the return address</label>
+<p class="hint">Only on a plain envelope: the envelopes in use have it printed already.</p>
+</div>
+{{end}}
+
+<div class="field">
+<label><input type="checkbox" name="tray" value="1" required{{if eq .Field "tray"}} aria-invalid="true" autofocus{{end}}> The checks are out of {{.Draft.Printer.Tray}}, and one envelope is in</label>
+<p class="hint">The printer prints on whatever is in the tray, a check included. {{.Draft.Printer.Tray}}: {{.Draft.Feed.Words}}.</p>
+</div>
+
+<button type="submit" id="print-envelope">{{if .Printed}}Print it again{{else}}Print envelope{{end}}</button>
+<a href="{{.Next}}" class="button quiet">Next check</a>
+</form>
+
+<div class="envelope-pictures">
+<figure class="preview">
+<img id="envelope-preview" alt="The envelope as it will be printed" src="{{.Preview}}">
+<figcaption class="hint">What will be printed. A return address already on the envelope isn't drawn.</figcaption>
+<p class="notice" id="preview-problem" role="status" hidden></p>
+</figure>
+
+<figure class="tray" id="tray-picture">
+{{template "tray" .Draft.Feed}}
+<figcaption class="hint">How it goes into {{.Draft.Printer.Tray}}: {{.Draft.Feed.Words}}.</figcaption>
+</figure>
+</div>
+</div>
+{{end}}
+{{end}}
+
+{{/*
+The tray seen from above, the printer at the top: the envelope as it lies in
+the tray, its address side up, the stamp corner marked and an arrow at the
+edge that goes in first. The envelope is drawn as it is read and turned by
+the feed's quarter turns, so each feed gets its own picture from one
+drawing (settingsbus.EnvelopeFeeds).
+*/}}
+{{define "tray"}}
+<svg viewBox="0 0 240 320" width="240" height="320" role="img" aria-label="Tray seen from above: the envelope {{.Words}}">
+<rect class="tray-printer" x="20" y="8" width="200" height="34" rx="6"/>
+<text class="tray-label" x="120" y="30" text-anchor="middle">Printer</text>
+<rect class="tray-tray" x="40" y="58" width="160" height="250" rx="6"/>
+<path class="tray-arrow" d="M120 70 l-10 14 h6 v14 h8 v-14 h6 z"/>
+<g transform="translate(120 205) rotate({{if eq .Turn 1}}-90{{else}}90{{end}}) translate(-95 -41)">
+<rect class="tray-envelope" x="0" y="0" width="190" height="82" rx="2"/>
+<rect class="tray-stamp" x="164" y="6" width="20" height="22"/>
+<path class="tray-return" d="M8 11 h42 M8 17 h30 M8 23 h36"/>
+<path class="tray-address" d="M78 44 h62 M78 51 h50 M78 58 h58 M78 65 h46"/>
+</g>
+</svg>
+{{end}}

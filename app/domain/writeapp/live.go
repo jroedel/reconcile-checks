@@ -65,6 +65,12 @@ func (a *App) Defaults(w http.ResponseWriter, r *http.Request) {
 
 		if strings.TrimSpace(q.Get("payee")) != "" {
 			out.Known, out.New = a.line(known, c), known == checkbus.PayeeNew
+
+			if a.cfg.Payees != nil {
+				if _, ok, err := a.cfg.Payees.Address(r.Context(), q.Get("payee")); err == nil && ok {
+					out.Known += " Address kept for envelopes."
+				}
+			}
 		}
 	}
 

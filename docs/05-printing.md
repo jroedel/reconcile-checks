@@ -191,14 +191,16 @@ and `ipp-attribute-fidelity`, and the options of a check but for the paper:
 |---|---|---|
 | `media-col` → `media-source` | the printer's tray for checks | The M612 takes envelopes only in tray 1 (below), which is the checks' tray |
 | `media-col` → `media-type` | `envelope` | Tells the printer what is in the tray, for its fuser and, perhaps, to stop for it (open question 2) |
-| `media-col` → `media-size` | #10: 104.77 × 241.3 mm | From the envelope's layout ([04](04-stock-and-layout.md)) |
+| `media-col` → `media-size` | #10: 104.77 × 241.3 mm, `10477` × `24130` | From the envelope's layout ([04](04-stock-and-layout.md)). A size in inches is converted as CUPS converts it, truncated to the hundredth of a millimetre: 4.125 in is 10477.5, and the M612 lists 10477. Rounded, the job would ask for a size the printer doesn't list |
 | `sides`, `print-scaling`, `copies`, `document-format` | as a check | |
 
 The printer's envelope feed is a setting of its own beside the checks'
 `feed`, because an envelope goes in differently from a sheet. It is a
 choice from a short list rather than free text, so that the envelope step
-can show a picture of each ([06](06-writing-a-check.md)); unset, the step
-says it is unconfirmed.
+can show a picture of each ([06](06-writing-a-check.md)), and each choice
+carries the quarter turns that put the envelope's drawing onto its paper
+for that feed: face up, the stamp end in first (one turn, the M612's, and
+the default), or the return-address end in first (three).
 
 **The M612, asked on 2026-12-01** (`get-printer-attributes`, read-only): it
 lists `na_number-10_4.125x9.5in` in `media-supported` and `envelope` in

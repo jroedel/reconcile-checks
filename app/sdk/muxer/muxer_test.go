@@ -22,6 +22,9 @@ import (
 	"github.com/jroedel/reconcile-checks/business/domain/check/checkbus"
 	"github.com/jroedel/reconcile-checks/business/domain/check/stores/checkdb"
 	"github.com/jroedel/reconcile-checks/business/domain/check/stores/checkfiles"
+	"github.com/jroedel/reconcile-checks/business/domain/envelope/envelopebus"
+	"github.com/jroedel/reconcile-checks/business/domain/payee/payeebus"
+	"github.com/jroedel/reconcile-checks/business/domain/payee/stores/payeedb"
 	"github.com/jroedel/reconcile-checks/business/domain/print/printbus"
 	"github.com/jroedel/reconcile-checks/business/domain/settings/settingsbus"
 	"github.com/jroedel/reconcile-checks/business/domain/settings/stores/settingsfile"
@@ -90,6 +93,10 @@ func setup(t *testing.T) *fixture {
 		t.Fatal(err)
 	}
 
+	if err := payeedb.Init(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+
 	keys := mid.NewKeys()
 	sessions := mid.New(keys)
 
@@ -129,6 +136,9 @@ func setup(t *testing.T) *fixture {
 		Sender:   inBooks,
 	})
 
+	printing := printbus.New(settings, &ipp.Client{User: "reconcile-checks"})
+	payees := payeebus.New(payeedb.NewStore(db), nil)
+
 	h, err := muxer.New(muxer.Config{
 		Log:      log,
 		Version:  "v0.0.0-test",
@@ -140,12 +150,16 @@ func setup(t *testing.T) *fixture {
 		Schema:   sqldb.Infrastructure,
 		Quit:     func() { quit <- struct{}{} },
 		Settings: settings,
-		Print:    printbus.New(settings, &ipp.Client{User: "reconcile-checks"}),
+		Print:    printing,
 		Finder:   finder{printer},
 		Checks:   checks,
-		Updates:  updatebus.New(updatebus.Config{Version: "v0.0.0-test", Data: t.TempDir()}),
-		Context:  t.Context(),
-		SignIn:   signIn,
+		Payees:   payees,
+		Envelopes: envelopebus.New(envelopebus.Config{
+			Checks: checks, Payees: payees, Settings: settings, Print: printing,
+		}),
+		Updates: updatebus.New(updatebus.Config{Version: "v0.0.0-test", Data: t.TempDir()}),
+		Context: t.Context(),
+		SignIn:  signIn,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -605,8 +619,18 @@ func TestWritingAndPrintingAChecksThroughThePages(t *testing.T) {
 		t.Fatalf("yes: %d\n%s", w.Code, w.Body)
 	}
 
-	if page := f.get(t, w.Header().Get("Location")); !strings.Contains(page, "Check 1043 printed.") || !strings.Contains(page, `value="1044"`) {
-		t.Errorf("after yes, the form doesn't propose 1044:\n%s", page)
+	// Yes offers the envelope, which Next check skips, back to the form on
+	// the next number.
+	if w.Header().Get("Location") != "/checks/checking-a/1043/envelope?sent=unlinked" {
+		t.Errorf("yes goes to %q", w.Header().Get("Location"))
+	}
+
+	if page := f.get(t, w.Header().Get("Location")); !strings.Contains(page, "Check 1043 printed.") || !strings.Contains(page, `<a href="/?account=checking-a" id="next">Next check</a>`) {
+		t.Errorf("after yes, the envelope step:\n%s", page)
+	}
+
+	if page := f.get(t, "/?account=checking-a"); !strings.Contains(page, `value="1044"`) || strings.Contains(page, "An envelope was printed last") {
+		t.Errorf("next check, without an envelope, doesn't propose 1044 alone:\n%s", page)
 	}
 
 	// The next one jams, and is voided and reprinted on the number after.
@@ -1103,5 +1127,139 @@ func TestAPrintedCheckIsSentToReconcile(t *testing.T) {
 		if !strings.Contains(page, want) {
 			t.Errorf("the refused check's page lacks %q", want)
 		}
+	}
+}
+
+// The envelope after a check (docs/06, "The envelope"): offered after Yes,
+// printed only once the person says the checks are out of the tray, sent
+// as an envelope through the checks' tray, its address kept for the payee;
+// and the next check asks whether the checks are back.
+func TestAnEnvelopeAfterACheck(t *testing.T) {
+	t.Parallel()
+
+	f := setup(t)
+	f.account(t)
+
+	yes := check("1043")
+	yes["answered"] = []string{"new-payee=payee a plumbing"}
+	if w := f.post(t, "/checks", yes); w.Code != http.StatusSeeOther {
+		t.Fatalf("printing: %d\n%s", w.Code, w.Body)
+	}
+
+	w := f.post(t, "/checks/checking-a/1043/printed", url.Values{})
+	step := w.Header().Get("Location")
+
+	page := f.get(t, step)
+	for _, want := range []string{
+		"Envelope for Payee A Plumbing?",
+		`<textarea id="address" name="address" rows="5" required>Payee A Plumbing</textarea>`,
+		"The checks are out of tray-1, and one envelope is in",
+		"tray-1: face up, the stamp end in first.",
+		`src="/envelope.png?account=checking-a&amp;address=Payee&#43;A&#43;Plumbing"`,
+		`aria-label="Tray seen from above: the envelope face up, the stamp end in first"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the envelope step lacks %q", want)
+		}
+	}
+
+	if strings.Contains(page, "Print the return address") {
+		t.Error("an account with no return address offers to print one")
+	}
+
+	address := "Payee A Plumbing\nAttn: Accounts\n100 Main St\nTown, ST 00000"
+
+	// Not before the checks are out of the tray.
+	w = f.post(t, "/checks/checking-a/1043/envelope?sent=unlinked", url.Values{"address": {address}})
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "Take the checks out of tray-1 and put in one envelope") {
+		t.Fatalf("an envelope with the checks still in the tray: %d\n%s", w.Code, w.Body)
+	}
+
+	if n := len(f.printer.Printed()); n != 1 {
+		t.Fatalf("the printer got %d jobs; the envelope was sent without the tray emptied", n)
+	}
+
+	// Nor an address that doesn't fit, which is said beside it.
+	six := url.Values{"address": {address + "\nLine 5\nLine 6"}, "tray": {"1"}}
+	if w := f.post(t, "/checks/checking-a/1043/envelope", six); w.Code != http.StatusUnprocessableEntity ||
+		!strings.Contains(w.Body.String(), "The address has more lines than an envelope takes: at most 5.") {
+		t.Errorf("six lines: %d\n%s", w.Code, w.Body)
+	}
+
+	w = f.post(t, "/checks/checking-a/1043/envelope?sent=unlinked", url.Values{"address": {address}, "tray": {"1"}})
+	if w.Code != http.StatusSeeOther || !strings.HasPrefix(w.Header().Get("Location"), "/checks/checking-a/1043/envelope?") {
+		t.Fatalf("printing the envelope: %d %q\n%s", w.Code, w.Header().Get("Location"), w.Body)
+	}
+
+	jobs := f.printer.Printed()
+	if len(jobs) != 2 {
+		t.Fatalf("the printer got %d jobs", len(jobs))
+	}
+
+	env := jobs[1]
+	for attr, want := range map[string]string{
+		"media-col/media-size/x-dimension": "10477",
+		"media-col/media-size/y-dimension": "24130",
+		"media-col/media-type":             "envelope",
+		"media-col/media-source":           "tray-1",
+		"print-scaling":                    "none",
+		"sides":                            "one-sided",
+	} {
+		if got := env.Job[attr]; len(got) != 1 || got[0] != want {
+			t.Errorf("the envelope job's %s is %q; want %s", attr, got, want)
+		}
+	}
+
+	if got := env.Operation["job-name"]; len(got) != 1 || got[0] != "Envelope for check 1043" {
+		t.Errorf("the envelope job is named %q", got)
+	}
+
+	// The page drawn tall, the envelope turned onto it, as the M612 feeds.
+	if !strings.Contains(string(env.Document), "/MediaBox [0 0 297 684]") || !strings.Contains(string(env.Document), "q 0 1 -1 0 297 0 cm") {
+		t.Error("the envelope's PDF isn't a tall page with the envelope turned onto it")
+	}
+
+	page = f.get(t, w.Header().Get("Location"))
+	for _, want := range []string{"Put the checks back in tray-1.", "Print it again", `href="/?account=checking-a&amp;envelope=1"`, "Check 1043 printed."} {
+		if !strings.Contains(page, want) {
+			t.Errorf("after the envelope, the step lacks %q:\n%s", want, page)
+		}
+	}
+
+	if page := f.get(t, "/?account=checking-a&envelope=1"); !strings.Contains(page, "An envelope was printed last. Are the checks back in tray-1?") {
+		t.Errorf("the next check doesn't ask about the tray:\n%s", page)
+	}
+
+	// The address is kept for the payee, however typed, and said to be.
+	if page := f.get(t, "/checks/checking-a/1043/envelope"); !strings.Contains(page, ">"+address+"</textarea>") || !strings.Contains(page, "The address last printed for Payee A Plumbing.") {
+		t.Errorf("the address isn't offered again:\n%s", page)
+	}
+
+	if body := f.get(t, "/write/defaults?account=checking-a&payee=PAYEE+A+PLUMBING"); !strings.Contains(body, "check 1043. Address kept for envelopes.") {
+		t.Errorf("the line under Pay to: %s", body)
+	}
+
+	// The preview: a picture, or why not.
+	if w := f.do(req{method: "GET", path: "/envelope.png?account=checking-a&address=Payee+A", session: true}); w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/png" {
+		t.Errorf("the envelope's preview: %d %s", w.Code, w.Header().Get("Content-Type"))
+	}
+
+	if w := f.do(req{method: "GET", path: "/envelope.png?account=checking-a&address=Payee+A&return=1", session: true}); w.Code != http.StatusUnprocessableEntity ||
+		!strings.Contains(w.Body.String(), "Checking A has no return address") {
+		t.Errorf("a return address the account hasn't got: %d %s", w.Code, w.Body)
+	}
+
+	// The Checks screen offers it for a printed check.
+	if page := f.get(t, "/checks/checking-a/1043"); !strings.Contains(page, `href="/checks/checking-a/1043/envelope" id="print-envelope"`) {
+		t.Errorf("the check's page has no Print envelope")
+	}
+
+	// A void check has none.
+	if w := f.post(t, "/checks/checking-a/1043/void", url.Values{"reason": {"lost in the mail"}}); w.Code != http.StatusSeeOther {
+		t.Fatalf("voiding: %d\n%s", w.Code, w.Body)
+	}
+
+	if w := f.do(req{method: "GET", path: "/checks/checking-a/1043/envelope", session: true}); w.Code != http.StatusConflict {
+		t.Errorf("a void check's envelope: %d", w.Code)
 	}
 }

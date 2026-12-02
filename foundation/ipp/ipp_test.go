@@ -359,6 +359,11 @@ func TestMediaSize(t *testing.T) {
 		"iso_a4_210x297mm":         {21000, 29700},
 		"na_index-3x5_3x5in":       {7620, 12700},
 		"om_small-photo_100x150mm": {10000, 15000},
+
+		// Truncated as CUPS does, and as the M612 lists it: a #10 is 10477
+		// wide, not 10478.
+		"na_number-10_4.125x9.5in": {10477, 24130},
+		"na_monarch_3.875x7.5in":   {9842, 19050},
 	} {
 		x, y, err := ipp.MediaSize(name)
 		if err != nil || x != want[0] || y != want[1] {

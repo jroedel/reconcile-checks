@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 
 	"github.com/BurntSushi/toml"
 
@@ -45,6 +46,8 @@ type (
 		MediaType string `toml:"media_type,omitempty"`
 		Feed      string `toml:"feed,omitempty"`
 		Offset    offset `toml:"offset_mm"`
+
+		EnvelopeFeed string `toml:"envelope_feed,omitempty"`
 	}
 
 	account struct {
@@ -55,6 +58,9 @@ type (
 		Printer     string `toml:"printer"`
 		Ceiling     string `toml:"ceiling,omitempty"`
 		ReconcileID string `toml:"reconcile_id,omitempty"`
+
+		ReturnAddress         string `toml:"return_address,omitempty"`
+		EnvelopeReturnAddress bool   `toml:"envelope_return_address,omitempty"`
 	}
 
 	offset struct {
@@ -82,7 +88,8 @@ func (f *File) Load() (settingsbus.Settings, error) {
 		s.Printers = append(s.Printers, settingsbus.Printer{
 			Name: p.Name, URL: p.URL, Pin: p.Pin,
 			Tray: p.Tray, MediaType: p.MediaType, Feed: p.Feed,
-			Offset: settingsbus.Offset{X: p.Offset.X, Y: p.Offset.Y},
+			Offset:       settingsbus.Offset{X: p.Offset.X, Y: p.Offset.Y},
+			EnvelopeFeed: p.EnvelopeFeed,
 		})
 	}
 
@@ -101,6 +108,9 @@ func (f *File) Load() (settingsbus.Settings, error) {
 			Stock: a.Stock, Printer: a.Printer,
 			Ceiling:     ceiling,
 			ReconcileID: a.ReconcileID,
+
+			ReturnAddress:         lines(a.ReturnAddress),
+			EnvelopeReturnAddress: a.EnvelopeReturnAddress,
 		})
 	}
 
@@ -130,7 +140,8 @@ func (f *File) Save(s settingsbus.Settings) error {
 		t.Printer = append(t.Printer, printer{
 			Name: p.Name, URL: p.URL, Pin: p.Pin,
 			Tray: p.Tray, MediaType: p.MediaType, Feed: p.Feed,
-			Offset: offset{X: p.Offset.X, Y: p.Offset.Y},
+			Offset:       offset{X: p.Offset.X, Y: p.Offset.Y},
+			EnvelopeFeed: p.EnvelopeFeed,
 		})
 	}
 
@@ -140,6 +151,9 @@ func (f *File) Save(s settingsbus.Settings) error {
 			Stock: a.Stock, Printer: a.Printer,
 			Ceiling:     a.Ceiling.Figures(),
 			ReconcileID: a.ReconcileID,
+
+			ReturnAddress:         strings.Join(a.ReturnAddress, "\n"),
+			EnvelopeReturnAddress: a.EnvelopeReturnAddress,
 		})
 	}
 
@@ -193,4 +207,17 @@ func write(path string, b []byte) error {
 	}
 
 	return nil
+}
+
+// lines is a multi-line string's lines, trimmed, without blank ones: the
+// return address as it is kept, one line of the file's string a line.
+func lines(s string) []string {
+	var out []string
+	for line := range strings.Lines(s) {
+		if line = strings.TrimSpace(line); line != "" {
+			out = append(out, line)
+		}
+	}
+
+	return out
 }

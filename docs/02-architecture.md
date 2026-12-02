@@ -148,7 +148,7 @@ tray = "tray-1"                    # the printer's media-source for checks
 media_type = "stationery-preprinted"
 feed = "face up, stubs in first"   # settled with a marked sheet (05)
 offset_mm = { x = 0.0, y = 0.0 }   # from its calibration page (04)
-envelope_feed = ""                 # how an envelope goes in, one of a short list; unset: unconfirmed (05)
+envelope_feed = "face-up-stamp-end-first"   # how an envelope goes in, from a short list; unset: the M612's (05)
 
 [[account]]
 key     = "checking-a"   # this computer's key for it: the register and checks/<key>/ (06)

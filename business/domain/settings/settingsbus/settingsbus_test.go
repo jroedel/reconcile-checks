@@ -4,6 +4,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -30,7 +31,8 @@ func setup(t *testing.T, existing string) (*settingsbus.Business, string) {
 var printer = settingsbus.Printer{
 	Name: "Office M612", URL: "ipps://printer.local/ipp/print", Pin: strings.Repeat("ab", 32),
 	Tray: "tray-1", MediaType: "stationery-preprinted", Feed: "face down, top edge in first",
-	Offset: settingsbus.Offset{X: 0.4, Y: -0.6},
+	Offset:       settingsbus.Offset{X: 0.4, Y: -0.6},
+	EnvelopeFeed: "face-up-return-end-first",
 }
 
 // An invented account. Never a real one (CLAUDE.md, "This repository is
@@ -64,7 +66,7 @@ func TestSettingsAreKeptBesideTheRestOfTheConfig(t *testing.T) {
 
 	want := account()
 	want.Ceiling = checkbus.DefaultCeiling
-	if len(s.Accounts) != 1 || s.Accounts[0] != want {
+	if len(s.Accounts) != 1 || !reflect.DeepEqual(s.Accounts[0], want) {
 		t.Errorf("accounts\n %+v\nwant\n %+v", s.Accounts, want)
 	}
 
@@ -342,5 +344,63 @@ func TestANewAccountIsOfferedAKeyFromItsName(t *testing.T) {
 		if !checkbus.ValidKey(got) {
 			t.Errorf("%q: %q isn't a key", give, got)
 		}
+	}
+}
+
+// An account's return address is kept, one line a line, with whether the
+// envelope step ticks it; it must fit the envelope; and a printer that
+// hasn't said how envelopes go in is given the M612's way.
+func TestAnAccountsReturnAddressAndAPrintersEnvelopeFeed(t *testing.T) {
+	b, path := setup(t, "")
+
+	p := printer
+	p.EnvelopeFeed = ""
+	if err := b.SavePrinter("", p); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := b.Printer(p.Name)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if got.EnvelopeFeed != settingsbus.DefaultEnvelopeFeed || got.Envelope().Turn != 1 || got.Envelope().Words != "face up, the stamp end in first" {
+		t.Errorf("a printer that hasn't said feeds envelopes %+v", got.Envelope())
+	}
+
+	a := account()
+	a.ReturnAddress = []string{"Organization A", "1 Example Rd.", "Town, ST 00000"}
+	a.EnvelopeReturnAddress = true
+	if err := b.SaveAccount(a, true); err != nil {
+		t.Fatal(err)
+	}
+
+	back, err := b.Account(a.Key)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if !reflect.DeepEqual(back.ReturnAddress, a.ReturnAddress) || !back.EnvelopeReturnAddress {
+		t.Errorf("the return address back is %q, ticked %v", back.ReturnAddress, back.EnvelopeReturnAddress)
+	}
+
+	file, _ := os.ReadFile(path)
+	if !strings.Contains(string(file), "envelope_return_address = true") || !strings.Contains(string(file), "Organization A") {
+		t.Errorf("the file has\n%s", file)
+	}
+
+	// No return address: nothing to tick.
+	a.ReturnAddress = nil
+	if err := b.SaveAccount(a, false); err != nil {
+		t.Fatal(err)
+	}
+	if back, _ := b.Account(a.Key); back.EnvelopeReturnAddress {
+		t.Error("an account with no return address prints one by default")
+	}
+
+	a.ReturnAddress = []string{strings.Repeat("Organization ", 12)}
+	err = b.SaveAccount(a, false)
+	if inv, ok := errors.AsType[settingsbus.Invalid](err); !ok || inv.Field != "return_address" || !strings.Contains(inv.Sentence, "first line of the return address is too long") {
+		t.Errorf("a return address too long for the envelope: %v", err)
 	}
 }

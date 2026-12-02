@@ -53,6 +53,8 @@ import (
 	"github.com/jroedel/reconcile-checks/app/sdk/page"
 	"github.com/jroedel/reconcile-checks/app/sdk/presence"
 	"github.com/jroedel/reconcile-checks/business/domain/check/checkbus"
+	"github.com/jroedel/reconcile-checks/business/domain/envelope/envelopebus"
+	"github.com/jroedel/reconcile-checks/business/domain/payee/payeebus"
 	"github.com/jroedel/reconcile-checks/business/domain/print/printbus"
 	"github.com/jroedel/reconcile-checks/business/domain/settings/settingsbus"
 	"github.com/jroedel/reconcile-checks/business/domain/signin/signinbus"
@@ -106,6 +108,11 @@ type Config struct {
 	Context context.Context
 	Checks  *checkbus.Business
 
+	// Payees keeps the addresses for envelopes, and Envelopes is the
+	// envelope a printed check is mailed in (docs/06, "The envelope").
+	Payees    *payeebus.Business
+	Envelopes *envelopebus.Business
+
 	// SignIn is signing in to Reconcile; nil hides it.
 	SignIn *signinbus.Business
 }
@@ -120,7 +127,10 @@ func New(cfg Config) (http.Handler, error) {
 		return nil, err
 	}
 
-	write, err := writeapp.New(writeapp.Config{Render: cfg.Render, Checks: cfg.Checks, Print: cfg.Print, Settings: cfg.Settings})
+	write, err := writeapp.New(writeapp.Config{
+		Render: cfg.Render, Checks: cfg.Checks, Print: cfg.Print, Settings: cfg.Settings,
+		Payees: cfg.Payees, Envelopes: cfg.Envelopes,
+	})
 	if err != nil {
 		return nil, err
 	}
@@ -146,7 +156,7 @@ func New(cfg Config) (http.Handler, error) {
 		return nil, err
 	}
 
-	preview, err := previewapp.New(previewapp.Config{Stock: cmp.Or(cfg.Stock, DefaultStock), Accounts: cfg.Settings})
+	preview, err := previewapp.New(previewapp.Config{Stock: cmp.Or(cfg.Stock, DefaultStock), Accounts: cfg.Settings, Envelopes: cfg.Envelopes})
 	if err != nil {
 		return nil, err
 	}
@@ -160,6 +170,8 @@ func New(cfg Config) (http.Handler, error) {
 	app.HandleFunc("POST /checks/{account}/{number}/printed", write.Printed)
 	app.HandleFunc("POST /checks/{account}/{number}/reprint", write.Reprint)
 	app.HandleFunc("GET /checks/{account}/{number}/job", write.Job)
+	app.HandleFunc("GET /checks/{account}/{number}/envelope", write.Envelope)
+	app.HandleFunc("POST /checks/{account}/{number}/envelope", write.PrintEnvelope)
 	app.HandleFunc("GET /write/amount", write.Amount)
 	app.HandleFunc("GET /write/defaults", write.Defaults)
 	app.HandleFunc("GET /write/proposal", write.Proposal)
@@ -193,6 +205,7 @@ func New(cfg Config) (http.Handler, error) {
 	app.HandleFunc("POST /settings/reconcile/sign-out", settings.SignOut)
 	app.HandleFunc("GET /events", cfg.Presence.Events)
 	app.HandleFunc("GET /preview.png", preview.Preview)
+	app.HandleFunc("GET /envelope.png", preview.Envelope)
 	app.HandleFunc("POST /quit", launch.Quit)
 
 	// The open routes.

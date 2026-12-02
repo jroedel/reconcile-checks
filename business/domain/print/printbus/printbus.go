@@ -4,8 +4,9 @@
 // (docs/05-printing.md, "Options set by the program, every time"). A check
 // goes to its account's printer.
 //
-// That is the calibration page, and a check: the register (checkbus) claims
-// the number and makes the check's PDF, and this package sends it.
+// That is the calibration page, a check, and the envelope it is mailed in:
+// the register (checkbus) claims the number and makes the check's PDF, and
+// this package sends it.
 package printbus
 
 import (
@@ -106,6 +107,58 @@ func (b *Business) Check(ctx context.Context, key string, number int, pdf []byte
 
 	return b.send(ctx, p, l, pdf, fmt.Sprintf("Check %d", number))
 }
+
+// Envelope prints an envelope on the account's printer
+// (docs/05-printing.md, "The envelope job"): through the same tray as the
+// checks, since the M612 takes envelopes nowhere else, as media type
+// envelope at the envelope's size, the page turned onto the paper as the
+// printer's envelope feed says. No offset: an address a millimetre off is
+// still an address (docs/04, "The envelope"). The job is named by the
+// check's number, as a check's is: a printer's job log is not where an
+// address belongs.
+//
+// That the checks are out of the tray is the person's to say, and the
+// caller's to have asked: the M612 prints an envelope job on whatever the
+// tray holds.
+func (b *Business) Envelope(ctx context.Context, key string, number int, e layoutbus.Envelope, paper render.Doc) (Sent, error) {
+	a, err := b.settings.Account(key)
+	if err != nil {
+		return Sent{}, err
+	}
+
+	p, err := b.settings.Printer(a.Printer)
+	if err != nil {
+		return Sent{}, err
+	}
+
+	paper.Turn = p.Envelope().Turn
+
+	pdf, err := render.PDF(paper)
+	if err != nil {
+		return Sent{}, err
+	}
+
+	job := ipp.Job{
+		Name:    fmt.Sprintf("Envelope for check %d", number),
+		Format:  "application/pdf",
+		Sides:   "one-sided",
+		Source:  p.Tray,
+		Type:    EnvelopeType,
+		Media:   e.Page.Media,
+		Scaling: "none",
+		Copies:  1,
+	}
+
+	id, err := b.ipp.Print(ctx, ipp.Printer{URL: p.URL, Pin: p.Pin}, job, pdf)
+	if err != nil {
+		return Sent{}, fmt.Errorf("%s: %w", p.Name, err)
+	}
+
+	return Sent{Printer: p.Name, Job: id}, nil
+}
+
+// EnvelopeType is the IPP Everywhere media type for an envelope.
+const EnvelopeType = "envelope"
 
 // send prints the PDF on the printer, with its options for checks.
 func (b *Business) send(ctx context.Context, p settingsbus.Printer, l layoutbus.Layout, pdf []byte, name string) (Sent, error) {

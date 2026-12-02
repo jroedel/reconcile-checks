@@ -64,6 +64,14 @@
 <p class="hint">A check for more than this is asked about a second time, with the amount in words.</p>
 </div>
 
+<div class="field">
+<label for="return_address">Return address, for envelopes</label>
+<textarea id="return_address" name="return_address" rows="4"{{if eq .Field "return_address"}} aria-invalid="true" autofocus{{end}}>{{.Return}}</textarea>
+<p class="hint">Printed at the top left of an envelope only when asked for, the first line in small capitals. Up to four lines.</p>
+<label><input type="checkbox" name="envelope_return_address" value="1"{{if .Account.EnvelopeReturnAddress}} checked{{end}}> Print it on every envelope unless unticked</label>
+<p class="hint">Leave this off when the envelopes have the return address printed already.</p>
+</div>
+
 <button type="submit">{{if .New}}Add the account{{else}}Save{{end}}</button>
 </form>
 

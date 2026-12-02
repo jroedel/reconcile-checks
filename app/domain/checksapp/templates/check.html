@@ -26,6 +26,9 @@
 {{if eq .Check.State "printing"}}
 <p><a class="button" href="/checks/{{.Check.Account}}/{{.Check.Number}}/printing">Say whether it printed correctly</a></p>
 {{else}}
+{{if eq .Check.State "printed"}}
+<p><a class="button quiet" href="/checks/{{.Check.Account}}/{{.Check.Number}}/envelope" id="print-envelope">Print envelope</a></p>
+{{end}}
 {{if ne .Check.State "void"}}
 <h2>Void it</h2>
 <p>For a check lost in the mail, written in error, or never cashed. Stopping payment is between you and the bank; this only records it.</p>

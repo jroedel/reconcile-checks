@@ -1,4 +1,4 @@
-{{define "title"}}Envelope for check {{.Data.Draft.Check.Number}} · Reconcile Checks{{end}}
+{{define "title"}}{{if .Data.Alone}}Print an envelope{{else}}Envelope for check {{.Data.Draft.Check.Number}}{{end}} · Reconcile Checks{{end}}
 {{define "head"}}{{if .Data.Refresh}}<noscript><meta http-equiv="refresh" content="2"></noscript>{{end}}{{end}}
 {{define "scripts"}}<script type="module" src="{{asset "envelope.mjs"}}"></script>
 <script type="module" src="{{asset "printing.mjs"}}"></script>
@@ -7,8 +7,13 @@
 {{with .Data}}
 {{if .Notice}}<p class="notice ok" role="status">{{.Notice}}</p>{{end}}
 
+{{if .Alone}}
+<h1>Print an envelope</h1>
+<p>To a payee or to anyone. The address is kept under the name, for the next envelope to them.</p>
+{{else}}
 <h1>Envelope for {{.Draft.Check.Payee}}?</h1>
 <p>Check {{.Draft.Check.Number}}, for {{.Draft.Check.Amount}}. <a href="{{.Next}}" id="next">Next check</a> skips the envelope.</p>
+{{end}}
 
 {{if .Error}}<p class="notice" role="alert">{{.Error}}</p>{{end}}
 
@@ -20,17 +25,36 @@
 {{else if .Sent.Job}}
 <p class="notice" role="status" id="job-status"{{if .Refresh}} data-url="{{.JobURL}}" data-printer="{{.Sent.Printer}}"{{end}}>{{.Sent.Printer}}: {{.State}}</p>
 {{end}}
-<p class="notice" role="alert" id="checks-back"><strong>Put the checks back in {{.Draft.Printer.Tray}}.</strong> If the envelope came out wrong, put in another and print it again below.</p>
+<p class="notice" role="alert" id="checks-back"><strong>Put the checks back in {{.Draft.Printer.Tray}}.</strong> If the envelope came out wrong, put in another and print it again below.{{if .Alone}} <a href="{{.Another}}" id="another">Another envelope</a>{{end}}</p>
 {{end}}
 
 <div class="write">
-<form method="post" action="{{.Again}}" class="write-form" id="envelope" data-account="{{.Draft.Check.Account}}">
+<form method="post" action="{{.Again}}" class="write-form" id="envelope" data-account="{{.Draft.Account.Key}}"{{if .Alone}} data-alone="1"{{end}}>
 <input type="hidden" name="form_token" value="{{$.FormToken}}">
 
+{{if .Alone}}{{if gt (len .Accounts) 1}}
 <div class="field">
-<label for="address">To</label>
-<textarea id="address" name="address" rows="5" required{{if eq .Field "address"}} aria-invalid="true" autofocus{{end}}>{{.Address}}</textarea>
-<p class="hint">{{if .Draft.Kept}}The address last printed for {{.Draft.Check.Payee}}. {{end}}Up to five lines. Printing keeps it for the next envelope to {{.Draft.Check.Payee}}.</p>
+<label for="account">Account</label>
+<select id="account" name="account"{{if eq .Field "account"}} aria-invalid="true"{{end}}>
+{{range .Accounts}}<option value="{{.Key}}"{{if eq .Key $.Data.Draft.Account.Key}} selected{{end}}>{{.Name}} (ending {{.Last4}})</option>{{end}}
+</select>
+<p class="hint">Its printer, and its return address when one is asked for.</p>
+</div>
+{{else}}
+<input type="hidden" name="account" value="{{.Draft.Account.Key}}">
+{{end}}{{end}}
+
+<div class="field">
+<label for="name">Name</label>
+<input type="text" id="name" name="name" value="{{.Name}}" required autocomplete="off"{{if .Alone}} list="payees"{{end}}{{if or (eq .Field "name") (and .Alone (not .Name) (not .Field))}} autofocus{{end}}{{if eq .Field "name"}} aria-invalid="true"{{end}}>
+{{if .Alone}}<datalist id="payees">{{range .Payees}}<option value="{{.}}">{{end}}</datalist>
+<p class="hint" id="payee-known" aria-live="polite">{{.Known}}</p>{{end}}
+</div>
+
+<div class="field">
+<label for="address">Address</label>
+<textarea id="address" name="address" rows="4"{{if eq .Field "address"}} aria-invalid="true" autofocus{{end}}>{{.Address}}</textarea>
+<p class="hint">{{if .Draft.Kept}}The address last printed to {{.Draft.Name}}. {{end}}Up to four lines below the name. Printing keeps it for the next envelope to {{if .Alone}}them{{else}}{{.Draft.Check.Payee}}{{end}}.</p>
 </div>
 
 {{if .Draft.Account.ReturnAddress}}
@@ -46,7 +70,7 @@
 </div>
 
 <button type="submit" id="print-envelope">{{if .Printed}}Print it again{{else}}Print envelope{{end}}</button>
-<a href="{{.Next}}" class="button quiet">Next check</a>
+<a href="{{.Next}}" class="button quiet">{{if .Alone}}Write a check{{else}}Next check{{end}}</a>
 </form>
 
 <div class="envelope-pictures">

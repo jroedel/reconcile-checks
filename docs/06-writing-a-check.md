@@ -195,10 +195,12 @@ size is added when another envelope is bought, not before.
 └─────────────────────────────────────────┴────────────────────────────────────────┘
 ```
 
-- **The address**, a box of up to five lines, filled with the payee's name
-  and the address kept for that payee, or the name alone the first time.
-  Each line must fit the envelope's address block; a line that doesn't is
-  refused with how many characters fit, as a long payee is.
+- **Name** and **Address** (decided 2026-12-02, one shape for every
+  envelope): the name is the payee's, as the address kept for them last
+  printed it; the address is the lines below it, up to four, kept from last
+  time or empty the first. Each line must fit the envelope's address block;
+  one that doesn't is refused with how many characters fit, as a long
+  payee is.
 - **Print the return address**, off unless the account's setting says
   otherwise (Settings, [03](03-the-local-app.md)). The envelopes in use have
   it printed already; the box is for a plain one.
@@ -240,7 +242,25 @@ register or sent to Reconcile, and the check's image is unchanged.
 The envelope can also be printed later, from a printed check's page on the
 Checks screen: **Print envelope**, the same step. A void check offers none.
 
-## Void and reprint
+## An envelope without a check
+
+**Print an envelope**, in the menu (decided 2026-12-02), is the same page
+with no check behind it: a letter, a donor, or a payee written to without
+paying them. It opens blank, the picture a blank envelope.
+
+- **Name** completes from the payees as **Pay to** does, and says the same
+  line under it once the name is one the program knows. Choosing a name
+  with an address kept brings the name as it was last printed and that
+  address, into an Address box left empty.
+- **The account**, chosen only when this computer prints for more than one:
+  its printer, and its return address when one is asked for. The one used
+  last is the default, as on the form. Changing it opens the page on that
+  account with what was typed.
+- The return-address box, the tray box, the picture of the tray and **Print
+  it again** are the envelope step's. The job is named *Envelope*, with no
+  number, and is followed at its own address.
+- **The address is kept under the name**, a payee or not, so the next
+  envelope to the same name, however it is typed, starts with it.
 
 ## Void and reprint
 
@@ -316,13 +336,15 @@ from, and what the Checks screen shows. It is not the books: Reconcile is.
 The addresses for envelopes, in a second table in the same register
 (decided 2026-12-01): one row per payee, written each time an envelope is
 printed with an address, so the address last printed is the one offered
-next.
+next. An envelope with a check keeps it under the check's payee; one
+without, under its name, so that a name that is not a payee has an
+address too.
 
 | Column | |
 |---|---|
 | key | The payee's name folded for case and spaces, so "Payee A" and "payee  a" are one payee, as Reconcile's matching treats them |
 | payee | The name as last printed |
-| address | The address block as last printed, up to five lines |
+| address | The address block as last printed, the name first, up to five lines |
 | updated at | Unix milliseconds |
 
 Saving is one statement (`INSERT … ON CONFLICT DO UPDATE`). **Kept across

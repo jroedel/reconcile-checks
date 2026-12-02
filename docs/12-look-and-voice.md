@@ -35,7 +35,7 @@ As Reconcile's `base.html`:
 
 - **The masthead**: the wordmark **Reconcile Checks**, bold, on the left; on
   the right, the menu behind the same three-line button: *Write a check*,
-  *Checks*, *Settings*, *Quit*.
+  *Print an envelope*, *Checks*, *Settings*, *Quit*.
 - **The footer**: *"Reconcile Checks is free software."* with a link to the
   source code, as Reconcile's says of itself.
 - **Forms** with Reconcile's labels, fields and buttons, so typing a payee

@@ -77,16 +77,22 @@ if (form) {
   // As the name is typed it shows only a name the program knows, since
   // every name is "new" until its last letter; "New payee." waits for the
   // field to be left. Answers to an earlier key are dropped.
+  // A name already left is said in full however its answer arrives: the
+  // typing's own lookup, 300 ms behind the last key, can land after the
+  // one for leaving the field, and must not blank "New payee." again.
   const known = $("payee-known");
   let knowing = 0;
+  let leftAt = null; // the name the field was last left with
 
   async function sayKnown(left) {
     const mine = ++knowing;
     const payee = form.elements.payee.value;
+    if (left) leftAt = payee;
+
     const j = await ask(`/write/defaults?account=${encodeURIComponent(form.elements.account.value)}&payee=${encodeURIComponent(payee)}`);
     if (mine !== knowing) return null;
 
-    if (known) known.textContent = left || !j.new ? j.known : "";
+    if (known) known.textContent = payee === leftAt || !j.new ? j.known : "";
     return j;
   }
 

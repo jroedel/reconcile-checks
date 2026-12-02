@@ -7,6 +7,7 @@ import (
 	"html/template"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -15,17 +16,29 @@ import (
 	"github.com/jroedel/reconcile-checks/business/domain/envelope/envelopebus"
 	"github.com/jroedel/reconcile-checks/business/domain/layout/layoutbus"
 	"github.com/jroedel/reconcile-checks/business/domain/print/printbus"
+	"github.com/jroedel/reconcile-checks/business/domain/settings/settingsbus"
 )
 
-// The envelope step (docs/06-writing-a-check.md, "The envelope"): offered
-// straight after Yes, and on a printed check's page on the Checks screen.
-// Nothing about the check waits on it; Next check is always there.
+// The envelope (docs/06-writing-a-check.md, "The envelope" and "An envelope
+// without a check"): one page, two ways in. Offered straight after Yes, and
+// on a printed check's page, for the check's payee; and from the menu's
+// Print an envelope, or a payee's Print envelope, on its own. Nothing about
+// a check waits on it.
 
 type envelopeView struct {
 	Draft envelopebus.Draft
 
+	// Alone is an envelope without a check: the name is chosen here, and
+	// with more than one account, the account (its printer and return
+	// address).
+	Alone    bool
+	Accounts []settingsbus.Account
+	Payees   []string // the names the Name field completes from
+	Known    string   // under Name: whether the program knows the name
+
 	Notice  string // what became of the check, when the page follows Yes
-	Address string // the box, one line a line
+	Name    string
+	Address string // the lines after the name, one a line
 	Return  bool   // the return-address box
 	Field   string
 	Error   string
@@ -40,15 +53,17 @@ type envelopeView struct {
 	JobURL    string
 	Uncertain bool
 
-	Next  string // the next check's address
-	Again string // this page's, for a form posted back to it
+	Next    string // the next check's address
+	Another string // a new envelope's, alone
+	Again   string // this page's, for the form posted back to it
 }
 
-// Envelope is the envelope step for a printed check.
+// Envelope is the envelope for a printed check.
 //
 //	sent       what became of sending the check, after Yes (checkbus.Sent*)
 //	printer    after Print envelope: the printer and its job, to follow
 //	job
+//	return     1 when the envelope was printed with the return address
 //	uncertain  1 when the printer stopped answering after the envelope was sent
 func (a *App) Envelope(w http.ResponseWriter, r *http.Request) {
 	account, number, ok := a.key(w, r)
@@ -62,15 +77,57 @@ func (a *App) Envelope(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	a.envelope(w, r, http.StatusOK, a.printedView(r, newView(d)))
+}
+
+// EnvelopeAlone is an envelope without a check.
+//
+//	account   whose printer and return address; the one used last by default
+//	payee     who it is to, with their kept address (from Payees)
+//	address   the lines after the name, kept when the account is changed
+//	printer, job, return, uncertain   after Print envelope, as above
+func (a *App) EnvelopeAlone(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
-	v := envelopeView{Draft: d, Address: strings.Join(d.Address, "\n"), Return: d.Return}
+
+	account, ok := a.envelopeAccount(r.Context(), q.Get("account"))
+	if !ok {
+		http.Redirect(w, r, "/", http.StatusSeeOther) // the form says to add an account in Settings
+		return
+	}
+
+	d, err := a.cfg.Envelopes.DraftFor(r.Context(), account, q.Get("payee"))
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+
+	v := newView(d)
+	v.Alone = true
+
+	if address, ok := q["address"]; ok {
+		v.Address = strings.Join(layoutbus.Lines(strings.Join(address, "\n")), "\n")
+	}
+
+	a.envelope(w, r, http.StatusOK, a.printedView(r, v))
+}
+
+// newView is the page for a draft, before anything is posted.
+func newView(d envelopebus.Draft) envelopeView {
+	return envelopeView{Draft: d, Name: d.Name, Address: strings.Join(d.Address, "\n"), Return: d.Return}
+}
+
+// printedView adds, after Print envelope, the job and its state.
+func (a *App) printedView(r *http.Request, v envelopeView) envelopeView {
+	q := r.URL.Query()
 
 	job, _ := strconv.Atoi(q.Get("job"))
-	if job > 0 || q.Get("uncertain") != "" {
-		v.Printed, v.Uncertain = true, q.Get("uncertain") != ""
-		v.Sent = printbus.Sent{Printer: q.Get("printer"), Job: job}
-		v.Return = q.Get("return") == "1"
+	if job == 0 && q.Get("uncertain") == "" {
+		return v
 	}
+
+	v.Printed, v.Uncertain = true, q.Get("uncertain") != ""
+	v.Sent = printbus.Sent{Printer: q.Get("printer"), Job: job}
+	v.Return = q.Get("return") == "1"
 
 	if v.Sent.Job > 0 {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -78,19 +135,21 @@ func (a *App) Envelope(w http.ResponseWriter, r *http.Request) {
 
 		st, err := a.cfg.Print.Status(ctx, v.Sent)
 		v.State, v.Asked = stateText(st), sentence(err)
-		v.JobURL = fmt.Sprintf("/checks/%s/%d/job?%s", url.PathEscape(account), number,
-			url.Values{"printer": {v.Sent.Printer}, "job": {strconv.Itoa(v.Sent.Job)}}.Encode())
+		job := url.Values{"printer": {v.Sent.Printer}, "job": {strconv.Itoa(v.Sent.Job)}}.Encode()
+		v.JobURL = "/envelope/job?" + job
+		if v.Draft.Check.Number > 0 {
+			v.JobURL = fmt.Sprintf("/checks/%s/%d/job?%s", url.PathEscape(v.Draft.Check.Account), v.Draft.Check.Number, job)
+		}
 
-		// Without a script, the page asks again by reloading itself, as
-		// the check's does, while the job is under way.
+		// Without a script, the page asks again by reloading itself, as a
+		// check's does, while the job is under way.
 		v.Refresh = err == nil && !st.Done()
 	}
 
-	a.envelope(w, r, http.StatusOK, v)
+	return v
 }
 
-// PrintEnvelope prints the envelope, once the person has said the checks
-// are out of the tray, and keeps the address for the payee.
+// PrintEnvelope prints the envelope for a printed check.
 func (a *App) PrintEnvelope(w http.ResponseWriter, r *http.Request) {
 	account, number, ok := a.key(w, r)
 	if !ok {
@@ -103,15 +162,42 @@ func (a *App) PrintEnvelope(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	a.printEnvelope(w, r, d, false)
+}
+
+// PrintAlone prints an envelope without a check.
+func (a *App) PrintAlone(w http.ResponseWriter, r *http.Request) {
+	account := r.PostFormValue("account")
+
+	d, err := a.cfg.Envelopes.DraftFor(r.Context(), account, r.PostFormValue("name"))
+	if errors.Is(err, settingsbus.ErrNoAccount) {
+		d, err = a.cfg.Envelopes.DraftFor(r.Context(), a.defaultAccount(r.Context()), "")
+	}
+
+	if err != nil {
+		a.fail(w, r, err)
+		return
+	}
+
+	a.printEnvelope(w, r, d, true)
+}
+
+// printEnvelope prints, once the person has said the checks are out of the
+// tray, and keeps the address.
+func (a *App) printEnvelope(w http.ResponseWriter, r *http.Request, d envelopebus.Draft, alone bool) {
 	req := envelopebus.Request{
-		Account:   account,
-		Number:    number,
-		To:        layoutbus.Lines(r.PostFormValue("address")),
+		Account:   d.Account.Key,
+		Number:    d.Check.Number,
+		Name:      r.PostFormValue("name"),
+		Address:   layoutbus.Lines(r.PostFormValue("address")),
 		Return:    r.PostFormValue("return") == "1",
 		TrayReady: r.PostFormValue("tray") == "1",
 	}
+	if alone {
+		req.Account = r.PostFormValue("account")
+	}
 
-	v := envelopeView{Draft: d, Address: r.PostFormValue("address"), Return: req.Return}
+	v := envelopeView{Draft: d, Alone: alone, Name: req.Name, Address: r.PostFormValue("address"), Return: req.Return}
 
 	sent, err := a.cfg.Envelopes.Print(r.Context(), req)
 	if err != nil {
@@ -135,45 +221,107 @@ func (a *App) PrintEnvelope(w http.ResponseWriter, r *http.Request) {
 	if req.Return {
 		q.Set("return", "1")
 	}
-	if s := r.URL.Query().Get("sent"); s != "" {
+
+	where := fmt.Sprintf("/checks/%s/%d/envelope", url.PathEscape(d.Account.Key), d.Check.Number)
+	if alone {
+		where = "/envelope"
+		q.Set("account", req.Account)
+		q.Set("payee", strings.TrimSpace(req.Name))
+	} else if s := r.URL.Query().Get("sent"); s != "" {
 		q.Set("sent", s)
 	}
 
-	http.Redirect(w, r, fmt.Sprintf("/checks/%s/%d/envelope?%s", url.PathEscape(account), number, q.Encode()), http.StatusSeeOther)
+	http.Redirect(w, r, where+"?"+q.Encode(), http.StatusSeeOther)
 }
 
-// envelope renders the step, with what the page around it needs.
+// envelope renders the page, with what the page around it needs.
 func (a *App) envelope(w http.ResponseWriter, r *http.Request, status int, v envelopeView) {
-	c := v.Draft.Check
-	q := r.URL.Query()
-	sent := q.Get("sent") // on the page, and on the form's own address when it is posted back
+	ctx := r.Context()
+	acct := v.Draft.Account.Key
 
-	if sent != "" {
-		v.Notice = a.printed(r, c.Account, strconv.Itoa(c.Number), sent)
-	}
-
-	next := url.Values{"account": {c.Account}}
+	next := url.Values{"account": {acct}}
 	if v.Printed {
 		next.Set("envelope", "1")
 	}
 	v.Next = "/?" + next.Encode()
 
-	again := url.Values{}
-	if sent != "" {
-		again.Set("sent", sent)
-	}
-	v.Again = fmt.Sprintf("/checks/%s/%d/envelope", url.PathEscape(c.Account), c.Number)
-	if len(again) > 0 {
-		v.Again += "?" + again.Encode()
+	if v.Alone {
+		v.Again = "/envelope"
+		v.Another = "/envelope?" + url.Values{"account": {acct}}.Encode()
+
+		s, _ := a.cfg.Settings.Settings()
+		v.Accounts = s.Accounts
+		v.Payees, _ = a.cfg.Checks.PayeesFor(ctx, acct, "", 200)
+		v.Known = a.known(ctx, acct, v.Name)
+	} else {
+		c := v.Draft.Check
+
+		// sent is on the page's address, and on the form's own when it is
+		// posted back.
+		v.Again = fmt.Sprintf("/checks/%s/%d/envelope", url.PathEscape(c.Account), c.Number)
+		if sent := r.URL.Query().Get("sent"); sent != "" {
+			v.Notice = a.printed(r, c.Account, strconv.Itoa(c.Number), sent)
+			v.Again += "?" + url.Values{"sent": {sent}}.Encode()
+		}
 	}
 
-	pq := url.Values{"account": {c.Account}, "address": {v.Address}}
+	to := envelopebus.To(v.Name, strings.Split(v.Address, "\n"))
+	pq := url.Values{"account": {acct}, "address": {strings.Join(to, "\n")}}
 	if v.Return {
 		pq.Set("return", "1")
 	}
 	v.Preview = template.URL("/envelope.png?" + pq.Encode())
 
 	a.cfg.Render.Render(w, r, status, "envelope", v)
+}
+
+// envelopeAccount is the account an envelope on its own starts on: the one
+// asked for, or the one used last, or the first; false when this computer
+// has none.
+func (a *App) envelopeAccount(ctx context.Context, asked string) (string, bool) {
+	s, err := a.cfg.Settings.Settings()
+	if err != nil || len(s.Accounts) == 0 {
+		return "", false
+	}
+
+	if slices.ContainsFunc(s.Accounts, func(x settingsbus.Account) bool { return x.Key == asked }) {
+		return asked, true
+	}
+
+	return a.defaultAccount(ctx), true
+}
+
+// defaultAccount is the one used last, or the first.
+func (a *App) defaultAccount(ctx context.Context) string {
+	s, _ := a.cfg.Settings.Settings()
+
+	last, _ := a.cfg.Checks.LastAccount(ctx)
+	if slices.ContainsFunc(s.Accounts, func(x settingsbus.Account) bool { return x.Key == last }) {
+		return last
+	}
+
+	if len(s.Accounts) > 0 {
+		return s.Accounts[0].Key
+	}
+
+	return ""
+}
+
+// Address is the address kept for a name, for the envelope's script to fill
+// in when a name is chosen: {"kept":true,"name":"…","address":["…"]}.
+func (a *App) Address(w http.ResponseWriter, r *http.Request) {
+	out := struct {
+		Kept    bool     `json:"kept"`
+		Name    string   `json:"name"`
+		Address []string `json:"address"`
+	}{Address: []string{}}
+
+	lines, ok, err := a.cfg.Envelopes.Kept(r.Context(), r.URL.Query().Get("payee"))
+	if err == nil && ok && len(lines) > 0 {
+		out.Kept, out.Name, out.Address = true, lines[0], lines[1:]
+	}
+
+	reply(w, out)
 }
 
 // noEnvelope answers a check that has none, or that isn't there.

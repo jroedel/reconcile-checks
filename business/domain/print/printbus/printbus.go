@@ -114,8 +114,8 @@ func (b *Business) Check(ctx context.Context, key string, number int, pdf []byte
 // envelope at the envelope's size, the page turned onto the paper as the
 // printer's envelope feed says. No offset: an address a millimetre off is
 // still an address (docs/04, "The envelope"). The job is named by the
-// check's number, as a check's is: a printer's job log is not where an
-// address belongs.
+// check's number, as a check's is, or "Envelope" for one on its own: a
+// printer's job log is not where an address belongs.
 //
 // That the checks are out of the tray is the person's to say, and the
 // caller's to have asked: the M612 prints an envelope job on whatever the
@@ -138,8 +138,13 @@ func (b *Business) Envelope(ctx context.Context, key string, number int, e layou
 		return Sent{}, err
 	}
 
+	name := "Envelope"
+	if number > 0 {
+		name = fmt.Sprintf("Envelope for check %d", number)
+	}
+
 	job := ipp.Job{
-		Name:    fmt.Sprintf("Envelope for check %d", number),
+		Name:    name,
 		Format:  "application/pdf",
 		Sides:   "one-sided",
 		Source:  p.Tray,

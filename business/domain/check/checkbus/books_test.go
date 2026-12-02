@@ -249,3 +249,46 @@ func isUsed(err error) bool {
 	_, ok := errors.AsType[checkbus.NumberUsed](err)
 	return ok
 }
+
+func TestWhichListKnowsAPayee(t *testing.T) {
+	t.Parallel()
+
+	b := &books{payees: []string{"Payee R Roofing"}}
+	e := setupWith(t, b)
+
+	e.write(t, form(1043), true) // Payee A Plumbing, paid from this computer
+
+	for _, tc := range []struct {
+		account, payee string
+		want           checkbus.PayeeKnown
+	}{
+		{"checking-a", "  payee a plumbing ", checkbus.PayeeInRegister},
+		{"checking-b", "Payee A Plumbing", checkbus.PayeeInRegister}, // the register's payees are every account's
+		{"checking-a", "PAYEE R ROOFING", checkbus.PayeeInReconcile},
+		{"checking-a", "Payee R", checkbus.PayeeNew},         // part of a name is not the name
+		{"checking-b", "Payee R Roofing", checkbus.PayeeNew}, // not linked to Reconcile
+		{"checking-a", "Payee Z", checkbus.PayeeNew},
+		{"checking-a", " ", checkbus.PayeeNew},
+	} {
+		known, last, err := e.bus.Known(t.Context(), tc.account, tc.payee)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		if known != tc.want {
+			t.Errorf("%q on %s is %d; want %d", tc.payee, tc.account, known, tc.want)
+		}
+
+		if known == checkbus.PayeeInRegister && last.Number != 1043 {
+			t.Errorf("%q came with check %d; want 1043", tc.payee, last.Number)
+		}
+	}
+
+	// Reconcile out of reach knows nobody, and that is not an error: the line
+	// under the field is a hint.
+	b.err = errors.New("Reconcile can't be reached")
+
+	if known, _, err := e.bus.Known(t.Context(), "checking-a", "Payee R Roofing"); err != nil || known != checkbus.PayeeNew {
+		t.Errorf("offline, Reconcile's payee is %d (%v); want new", known, err)
+	}
+}

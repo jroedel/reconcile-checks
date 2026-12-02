@@ -81,6 +81,7 @@ type formView struct {
 	Form     fields
 	Proposal checkbus.Proposal
 	Payees   []string
+	Known    string // under Pay to: whether the payee is one the program knows (docs/06, "Payees")
 
 	Questions []checkbus.Question
 	Answered  []string // code=value, carried to the next press
@@ -418,6 +419,7 @@ func (a *App) form(w http.ResponseWriter, r *http.Request, status int, v formVie
 	}
 
 	v.Payees, _ = a.cfg.Checks.PayeesFor(ctx, v.Form.Account, "", 200)
+	v.Known = a.known(ctx, v.Form.Account, v.Form.Payee)
 	v.Left, _ = a.cfg.Checks.LeftPrinting(ctx)
 
 	v.Summary = "Print check"
@@ -663,4 +665,40 @@ func sentence(err error) string {
 	}
 
 	return s
+}
+
+// known is the line under Pay to (docs/06, "Payees"): which list knows the
+// payee, so that a name offered by the completion, which the browser draws
+// just like its own memory of other forms, is seen to be one the program
+// knows. Empty for no name, and for a register that can't be read: a hint
+// is left out rather than wrong.
+func (a *App) known(ctx context.Context, account, payee string) string {
+	if strings.TrimSpace(payee) == "" {
+		return ""
+	}
+
+	known, last, err := a.cfg.Checks.Known(ctx, account, payee)
+	if err != nil {
+		return ""
+	}
+
+	return a.line(known, last)
+}
+
+// line is what the line under Pay to says for a payee known so, with the
+// register's last check to them when it is the register.
+func (a *App) line(known checkbus.PayeeKnown, last checkbus.Check) string {
+	switch known {
+	case checkbus.PayeeInRegister:
+		day := "January 2"
+		if last.WrittenOn.Year() != a.cfg.Now().Year() {
+			day = "January 2, 2006"
+		}
+
+		return fmt.Sprintf("Paid before: %s on %s, check %d.", last.Amount, last.WrittenOn.Format(day), last.Number)
+	case checkbus.PayeeInReconcile:
+		return "One of Reconcile's payees."
+	default:
+		return "New payee."
+	}
 }

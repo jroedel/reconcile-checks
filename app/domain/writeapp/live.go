@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jroedel/reconcile-checks/business/domain/check/checkbus"
 	"github.com/jroedel/reconcile-checks/business/domain/print/printbus"
 	"github.com/jroedel/reconcile-checks/business/types/money"
 )
@@ -40,7 +41,9 @@ func (a *App) Amount(w http.ResponseWriter, r *http.Request) {
 }
 
 // Defaults is the payee's last check, whose amount, memo and stub note are
-// offered for this one (docs/06, "Payees").
+// offered for this one, and the line under Pay to saying which list knows
+// the name (docs/06, "Payees"). The account is for asking Reconcile, which
+// is asked only when the register doesn't know the name.
 func (a *App) Defaults(w http.ResponseWriter, r *http.Request) {
 	var out struct {
 		Found    bool   `json:"found"`
@@ -48,11 +51,21 @@ func (a *App) Defaults(w http.ResponseWriter, r *http.Request) {
 		Amount   string `json:"amount"`
 		Memo     string `json:"memo"`
 		StubNote string `json:"stub_note"`
+		Known    string `json:"known"` // the line under Pay to
+		New      bool   `json:"new"`   // neither list knows the name
 	}
 
-	c, ok, err := a.cfg.Checks.Defaults(r.Context(), r.URL.Query().Get("payee"))
-	if err == nil && ok {
-		out.Found, out.Payee, out.Amount, out.Memo, out.StubNote = true, c.Payee, c.Amount.Figures(), c.Memo, c.StubNote
+	q := r.URL.Query()
+
+	known, c, err := a.cfg.Checks.Known(r.Context(), q.Get("account"), q.Get("payee"))
+	if err == nil {
+		if known == checkbus.PayeeInRegister {
+			out.Found, out.Payee, out.Amount, out.Memo, out.StubNote = true, c.Payee, c.Amount.Figures(), c.Memo, c.StubNote
+		}
+
+		if strings.TrimSpace(q.Get("payee")) != "" {
+			out.Known, out.New = a.line(known, c), known == checkbus.PayeeNew
+		}
 	}
 
 	reply(w, out)

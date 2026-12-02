@@ -696,6 +696,21 @@ func TestWhatTheScriptAsks(t *testing.T) {
 		t.Errorf("the proposal on an empty register: %s", body)
 	}
 
+	if body := f.get(t, "/write/defaults?account=checking-a&payee=Payee+A+Plumbing"); !strings.Contains(body, `"known":"New payee.","new":true`) ||
+		strings.Contains(body, `"found":true`) {
+		t.Errorf("a payee never paid: %s", body)
+	}
+
+	if body := f.get(t, "/write/defaults?account=checking-a&payee=+"); !strings.Contains(body, `"known":"","new":false`) {
+		t.Errorf("no payee has a line: %s", body)
+	}
+
+	// Without the script, the form asking about a new payee says so under
+	// the field too.
+	if w := f.post(t, "/checks", check("1043")); !strings.Contains(w.Body.String(), `id="payee-known" aria-live="polite">New payee.</p>`) {
+		t.Errorf("the form asking about a new payee has no line under Pay to:\n%s", w.Body)
+	}
+
 	yes := check("1043")
 	yes["answered"] = []string{"new-payee=payee a plumbing"}
 	if w := f.post(t, "/checks", yes); w.Code != http.StatusSeeOther {
@@ -706,8 +721,9 @@ func TestWhatTheScriptAsks(t *testing.T) {
 		t.Errorf("the proposal after 1043: %s", body)
 	}
 
-	if body := f.get(t, "/write/defaults?payee=payee+a+plumbing"); !strings.Contains(body, `"found":true`) ||
-		!strings.Contains(body, `"amount":"1,234.50"`) || !strings.Contains(body, `"memo":"Kitchen drain repair"`) {
+	if body := f.get(t, "/write/defaults?account=checking-a&payee=payee+a+plumbing"); !strings.Contains(body, `"found":true`) ||
+		!strings.Contains(body, `"amount":"1,234.50"`) || !strings.Contains(body, `"memo":"Kitchen drain repair"`) ||
+		!strings.Contains(body, `"known":"Paid before: $1,234.50 on `) || !strings.Contains(body, `, check 1043.","new":false`) {
 		t.Errorf("the payee's last check: %s", body)
 	}
 

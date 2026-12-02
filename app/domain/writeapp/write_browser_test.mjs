@@ -4,7 +4,8 @@
 // What only a browser can say: that the page's script runs under the header
 // policy (a blocked script looks, to everything but a browser, like a page
 // that works); that the preview, the amount in words and the Print button
-// follow the typing; that choosing a payee already paid offers its last
+// follow the typing; that the line under Pay to says whether the payee is
+// known; that choosing a payee already paid offers its last
 // check; and that the whole of writing, printing and confirming works with
 // the script in the page. The printer is a folder (scripts/testserver.mjs).
 //
@@ -95,6 +96,9 @@ test("a check is written, printed and confirmed, with the script in the page", {
   await fill("stub_note", "Invoice 8812");
   await page.waitFor(`document.getElementById("print").textContent.startsWith("Print check 1043")`);
 
+  // Left, a name neither list knows says so under the field.
+  await page.waitFor(`document.getElementById("payee-known").textContent === "New payee."`);
+
   stage("pressing Print");
   await page.click("#print");
 
@@ -117,8 +121,10 @@ test("a check is written, printed and confirmed, with the script in the page", {
   await page.waitFor(`document.body.textContent.includes("Check 1043 printed.")`);
   assert.equal(await page.evaluate(`document.getElementById("number").value`), "1044");
 
-  // The same payee again: its last check is offered.
+  // The same payee again: as it is typed, the line says it was paid
+  // before; left, its last check is offered.
   await fill("payee", "Payee A Plumbing");
+  await page.waitFor(`/^Paid before: \\$1,234\\.50 on .*, check 1043\\.$/.test(document.getElementById("payee-known").textContent)`);
   await page.evaluate(`document.getElementById("amount").focus()`); // leaving the payee is its change
   await page.waitFor(`document.getElementById("memo").value === "Kitchen drain repair"`);
   assert.equal(await page.evaluate(`document.getElementById("amount").value`), "1,234.50");

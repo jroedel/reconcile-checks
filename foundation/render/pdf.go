@@ -13,14 +13,17 @@ import (
 	"golang.org/x/image/font/sfnt"
 )
 
-// PDF draws the page as a PDF: one page, one embedded font, the drawing
-// commands left uncompressed so that they can be read, and nothing that
-// varies from one run to the next (no dates, no ids). The same Doc always
-// makes the same bytes.
+// PDF draws the page as a PDF: one page, the fonts it uses embedded, the
+// drawing commands left uncompressed so that they can be read, and nothing
+// that varies from one run to the next (no dates, no ids). The same Doc
+// always makes the same bytes.
 //
-// The font is embedded whole, as a TrueType "simple" font with WinAnsi
+// Each font is embedded whole, as a TrueType "simple" font with WinAnsi
 // encoding and its widths stated (docs/02-architecture.md): the kind of font
 // every PDF interpreter, including a printer's own, reads without surprises.
+// A font goes in only when the page uses it, and each has its own name in
+// the page's resources (/F1, /F2), so a check that uses only Go Regular is
+// the same bytes as before there were two.
 func PDF(d Doc) ([]byte, error) {
 	if d.Width <= 0 || d.Height <= 0 {
 		return nil, errEmpty
@@ -31,21 +34,35 @@ func PDF(d Doc) ([]byte, error) {
 		return nil, err
 	}
 
-	fontObj, descObj, fontFile, err := fontObjects()
-	if err != nil {
-		return nil, err
+	// The paper: as drawn, or turned a quarter onto a page the other way
+	// round.
+	w, h := d.Width, d.Height
+	if d.Turn%2 != 0 {
+		w, h = h, w
 	}
 
 	objects := []string{
 		"<< /Type /Catalog /Pages 2 0 R >>",
 		"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
-		fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %s %s] /Resources << /Font << /F1 5 0 R >> >> /Contents 4 0 R >>",
-			num(pt(d.Width)), num(pt(d.Height))),
+		"", // the page, once its fonts have numbers
 		stream("", content),
-		fontObj,
-		descObj,
-		fontFile,
 	}
+
+	var resources []string
+	for _, f := range used(d) {
+		first := len(objects) + 1
+
+		fontObj, descObj, fileObj, err := fontObjects(f, first+1, first+2)
+		if err != nil {
+			return nil, err
+		}
+
+		objects = append(objects, fontObj, descObj, fileObj)
+		resources = append(resources, fmt.Sprintf("/F%d %d 0 R", int(f)+1, first))
+	}
+
+	objects[2] = fmt.Sprintf("<< /Type /Page /Parent 2 0 R /MediaBox [0 0 %s %s] /Resources << /Font << %s >> >> /Contents 4 0 R >>",
+		num(pt(w)), num(pt(h)), strings.Join(resources, " "))
 
 	var b bytes.Buffer
 	b.WriteString("%PDF-1.4\n%\xe2\xe3\xcf\xd3\n")
@@ -66,6 +83,52 @@ func PDF(d Doc) ([]byte, error) {
 	return b.Bytes(), nil
 }
 
+// used is the fonts the page's text is in, in the order of their names. A
+// page with no text still names Go Regular, as every page did before there
+// were two fonts, so that its bytes are unchanged.
+func used(d Doc) []Font {
+	in := make([]bool, len(faces))
+	for _, it := range d.Items {
+		if t, ok := it.(Text); ok && t.Font >= 0 && int(t.Font) < len(faces) {
+			in[t.Font] = true
+		}
+	}
+
+	var fonts []Font
+	for f, ok := range in {
+		if ok {
+			fonts = append(fonts, Font(f))
+		}
+	}
+
+	if len(fonts) == 0 {
+		fonts = []Font{GoRegular}
+	}
+
+	return fonts
+}
+
+// turn is the transformation that puts a drawing Width by Height onto its
+// paper given n quarter turns anticlockwise, in PDF's own terms (points,
+// from the bottom-left corner): the drawing's right edge goes to the top
+// for one turn, and so on. Empty for none.
+func turn(d Doc) (string, error) {
+	w, h := num(pt(d.Width)), num(pt(d.Height))
+
+	switch d.Turn {
+	case 0:
+		return "", nil
+	case 1:
+		return fmt.Sprintf("q 0 1 -1 0 %s 0 cm\n", h), nil
+	case 2:
+		return fmt.Sprintf("q -1 0 0 -1 %s %s cm\n", w, h), nil
+	case 3:
+		return fmt.Sprintf("q 0 -1 1 0 0 %s cm\n", w), nil
+	}
+
+	return "", fmt.Errorf("render: a page can be turned 0 to 3 quarters, not %d", d.Turn)
+}
+
 // Content is the page's drawing commands, as the PDF holds them: what a
 // golden test compares, because it says exactly where every mark lands and
 // reads as text in a pull request.
@@ -77,6 +140,12 @@ func Content(d Doc) (string, error) {
 func contentStream(d Doc) ([]byte, error) {
 	var b bytes.Buffer
 
+	t, err := turn(d)
+	if err != nil {
+		return nil, err
+	}
+	b.WriteString(t)
+
 	for _, it := range d.Items {
 		switch it := it.(type) {
 		case Text:
@@ -85,8 +154,12 @@ func contentStream(d Doc) ([]byte, error) {
 				return nil, err
 			}
 
-			fmt.Fprintf(&b, "%s g BT /F1 %s Tf %s %s Td %s Tj ET\n",
-				num(it.Gray), num(it.Size), num(pt(it.X)), num(pt(d.Height-it.Baseline)), s)
+			if _, err := it.Font.face(); err != nil {
+				return nil, err
+			}
+
+			fmt.Fprintf(&b, "%s g BT /F%d %s Tf %s %s Td %s Tj ET\n",
+				num(it.Gray), int(it.Font)+1, num(it.Size), num(pt(it.X)), num(pt(d.Height-it.Baseline)), s)
 
 		case Line:
 			fmt.Fprintf(&b, "%s G %s w %s %s m %s %s l S\n",
@@ -101,6 +174,10 @@ func contentStream(d Doc) ([]byte, error) {
 		default:
 			return nil, fmt.Errorf("render: %T can't be drawn", it)
 		}
+	}
+
+	if t != "" {
+		b.WriteString("Q\n")
 	}
 
 	return b.Bytes(), nil
@@ -134,58 +211,54 @@ func pdfString(s string) (string, error) {
 	return b.String(), nil
 }
 
-// fontObjects is the font dictionary, its descriptor and the font file.
-func fontObjects() (fontObj, descObj, fileObj string, err error) {
-	f, err := loadFont()
+// fontObjects is f's font dictionary, its descriptor (object desc) and its
+// file (object file).
+func fontObjects(f Font, desc, file int) (fontObj, descObj, fileObj string, err error) {
+	fc, err := f.face()
 	if err != nil {
 		return "", "", "", err
 	}
 
-	a, em, err := advances()
-	if err != nil {
-		return "", "", "", err
-	}
-
-	scale := func(units int) int { return units * 1000 / em }
+	scale := func(units int) int { return units * 1000 / fc.upem }
 
 	var widths []string
 	for c := 0x20; c <= 0xff; c++ {
-		widths = append(widths, strconv.Itoa(scale(a[runeAt(byte(c))])))
+		widths = append(widths, strconv.Itoa(scale(fc.adv[runeAt(byte(c))])))
 	}
 
 	var buf sfnt.Buffer
-	ppem := fixed.Int26_6(em << 6)
+	ppem := fixed.Int26_6(fc.upem << 6)
 
-	bounds, err := f.Bounds(&buf, ppem, font.HintingNone)
+	bounds, err := fc.font.Bounds(&buf, ppem, font.HintingNone)
 	if err != nil {
 		return "", "", "", fmt.Errorf("render: the font's bounds: %w", err)
 	}
 
-	m, err := f.Metrics(&buf, ppem, font.HintingNone)
+	m, err := fc.font.Metrics(&buf, ppem, font.HintingNone)
 	if err != nil {
 		return "", "", "", fmt.Errorf("render: the font's metrics: %w", err)
 	}
 
 	u := func(v fixed.Int26_6) int { return scale(int(v >> 6)) }
 
-	fontObj = "<< /Type /Font /Subtype /TrueType /BaseFont /GoRegular /FirstChar 32 /LastChar 255 /Widths [" +
-		strings.Join(widths, " ") + "] /FontDescriptor 6 0 R /Encoding /WinAnsiEncoding >>"
+	fontObj = fmt.Sprintf("<< /Type /Font /Subtype /TrueType /BaseFont /%s /FirstChar 32 /LastChar 255 /Widths [", fc.pdfName) +
+		strings.Join(widths, " ") + fmt.Sprintf("] /FontDescriptor %d 0 R /Encoding /WinAnsiEncoding >>", desc)
 
 	// Flags 32 is Nonsymbolic: the font's characters are the standard Latin
 	// set, so a reader maps WinAnsi codes to glyphs through the font's own
 	// Unicode table. Bounds' Y runs down, so its Min.Y is the top.
-	descObj = fmt.Sprintf("<< /Type /FontDescriptor /FontName /GoRegular /Flags 32 /FontBBox [%d %d %d %d] "+
-		"/ItalicAngle 0 /Ascent %d /Descent %d /CapHeight %d /StemV 80 /FontFile2 7 0 R >>",
-		u(bounds.Min.X), -u(bounds.Max.Y), u(bounds.Max.X), -u(bounds.Min.Y),
-		u(m.Ascent), -u(m.Descent), u(m.CapHeight))
+	descObj = fmt.Sprintf("<< /Type /FontDescriptor /FontName /%s /Flags 32 /FontBBox [%d %d %d %d] "+
+		"/ItalicAngle 0 /Ascent %d /Descent %d /CapHeight %d /StemV 80 /FontFile2 %d 0 R >>",
+		fc.pdfName, u(bounds.Min.X), -u(bounds.Max.Y), u(bounds.Max.X), -u(bounds.Min.Y),
+		u(m.Ascent), -u(m.Descent), u(m.CapHeight), file)
 
 	// FlateDecode is zlib, header and checksum included, not bare deflate.
 	var z bytes.Buffer
 	w, _ := zlib.NewWriterLevel(&z, zlib.BestCompression)
-	w.Write(FontFile())
+	w.Write(fc.file)
 	w.Close()
 
-	fileObj = stream(fmt.Sprintf("/Length1 %d /Filter /FlateDecode", len(FontFile())), z.Bytes())
+	fileObj = stream(fmt.Sprintf("/Length1 %d /Filter /FlateDecode", len(fc.file)), z.Bytes())
 
 	return fontObj, descObj, fileObj, nil
 }

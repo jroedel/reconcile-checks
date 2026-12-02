@@ -1,0 +1,9 @@
+0 g BT /F2 12 Tf 289.134 132.591 Td (Payee A Plumbing) Tj ET
+0 g BT /F2 12 Tf 289.134 115.583 Td (Attn: Accounts) Tj ET
+0 g BT /F2 12 Tf 289.134 98.575 Td (100 Main St, Suite 4) Tj ET
+0 g BT /F2 12 Tf 289.134 81.567 Td (Town, ST 00000-0000) Tj ET
+0 g BT /F2 10 Tf 34.016 254.48 Td (O) Tj ET
+0 g BT /F2 8 Tf 41.876 254.48 Td (RGANIZATION) Tj ET
+0 g BT /F2 10 Tf 100.988 254.48 Td ( A) Tj ET
+0 g BT /F2 10 Tf 34.016 241.724 Td (1 Example Rd.) Tj ET
+0 g BT /F2 10 Tf 34.016 228.969 Td (Town, ST 00000) Tj ET

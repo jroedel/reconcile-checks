@@ -8,16 +8,17 @@
 // paper gets.
 //
 // What it can draw is deliberately small, because a check needs no more: text
-// on a baseline, in one font at any size, in black or a grey; straight lines;
-// outlined rectangles. Lines and rectangles are axis-aligned. Text is never
-// kerned, in either drawing: a PDF shows a string's glyphs at their advances,
-// and the PNG does the same rather than letting the font kern, or the two
-// would place the end of a long payee differently.
+// on a baseline, in one of two fonts at any size, in black or a grey;
+// straight lines; outlined rectangles. Lines and rectangles are axis-aligned.
+// Text is never kerned, in either drawing: a PDF shows a string's glyphs at
+// their advances, and the PNG does the same rather than letting the font
+// kern, or the two would place the end of a long payee differently.
 //
-// It knows nothing about checks.
+// It knows nothing about checks or envelopes.
 package render
 
 import (
+	_ "embed"
 	"errors"
 	"fmt"
 	"sync"
@@ -38,6 +39,13 @@ const (
 type Doc struct {
 	Width, Height float64 // mm
 	Items         []Item
+
+	// Turn is how many quarter turns, anticlockwise, the drawing is given on
+	// the paper: 0 for a page fed as it is drawn. An envelope is drawn as it
+	// is read, wide, and fed short edge first, so its paper is tall and the
+	// drawing is turned onto it (docs/05-printing.md, "The envelope job").
+	// Only the PDF turns; a PNG is always the drawing as it is read.
+	Turn int
 }
 
 // Item is something drawn on a page: a Text, a Line or a Rect.
@@ -49,6 +57,7 @@ type Text struct {
 	Size        float64 // points
 	S           string
 	Gray        float64 // 0 is black, 1 is white
+	Font        Font    // the zero value is the check's
 }
 
 // Line is a straight line, horizontal or vertical.
@@ -78,7 +87,7 @@ func (r Rect) shift(dx, dy float64) Item { r.X += dx; r.Y += dy; return r }
 // Shift moves everything on the page by dx, dy millimetres: a printer's
 // calibration offset, applied to the paper and never to the layout.
 func (d Doc) Shift(dx, dy float64) Doc {
-	out := Doc{Width: d.Width, Height: d.Height, Items: make([]Item, len(d.Items))}
+	out := Doc{Width: d.Width, Height: d.Height, Items: make([]Item, len(d.Items)), Turn: d.Turn}
 	for i, it := range d.Items {
 		out.Items[i] = it.shift(dx, dy)
 	}
@@ -86,68 +95,86 @@ func (d Doc) Shift(dx, dy float64) Doc {
 	return out
 }
 
-// --- the font -------------------------------------------------------------------
+// --- the fonts ------------------------------------------------------------------
 
-// The one font: Go Regular, from golang.org/x/image/font/gofont, under the
-// same BSD licence as Go. A proportional font rather than Go Mono, because a
-// check's date box is narrow (docs/04-stock-and-layout.md) and a long month
-// would not fit in a monospaced one.
-var (
-	fontOnce sync.Once
-	theFont  *sfnt.Font
-	fontErr  error
+// Font is one of the two faces the program carries.
+type Font int
+
+const (
+	// GoRegular is the check's font, from golang.org/x/image/font/gofont,
+	// under the same BSD licence as Go. A proportional font rather than Go
+	// Mono, because a check's date box is narrow (docs/04-stock-and-layout.md)
+	// and a long month would not fit in a monospaced one.
+	GoRegular Font = iota
+
+	// Pagella is the envelope's font: TeX Gyre Pagella, Palatino-like, so an
+	// address and a printed return address sit beside the one already on
+	// the envelope without looking borrowed. Converted to TrueType outlines
+	// and renamed, because Go's font reader can't draw some of the original's
+	// curves (fonts/README.md).
+	Pagella
 )
 
-func loadFont() (*sfnt.Font, error) {
-	fontOnce.Do(func() {
-		theFont, fontErr = sfnt.Parse(goregular.TTF)
-	})
+//go:embed fonts/reconcile-checks-pagella.ttf
+var pagellaTTF []byte
 
-	return theFont, fontErr
+// face is one font file, parsed and measured once.
+type face struct {
+	file    []byte
+	pdfName string // its PostScript name, the PDF's BaseFont
+
+	once sync.Once
+	font *sfnt.Font
+	adv  map[rune]int // the advance of each character it can draw, in font units
+	upem int
+	err  error
 }
 
-// FontFile is the font's TrueType file, as embedded in a PDF.
-func FontFile() []byte { return goregular.TTF }
+var faces = [...]*face{
+	GoRegular: {file: goregular.TTF, pdfName: "GoRegular"},
+	Pagella:   {file: pagellaTTF, pdfName: "ReconcileChecksPagella-Regular"},
+}
 
-// advances is the advance of each character the font can draw, in font units,
-// and the font's units per em. Measured once.
-var (
-	advOnce sync.Once
-	advErr  error
-	adv     map[rune]int
-	upem    int
-)
+// face is f's file, parsed and measured.
+func (f Font) face() (*face, error) {
+	if f < 0 || int(f) >= len(faces) {
+		return nil, fmt.Errorf("render: there is no font %d", f)
+	}
 
-func advances() (map[rune]int, int, error) {
-	advOnce.Do(func() {
-		f, err := loadFont()
+	fc := faces[f]
+	fc.once.Do(fc.load)
+
+	return fc, fc.err
+}
+
+// load parses the file and measures every character of WinAnsi it has: the
+// characters a PDF's simple font can show, and so the only ones either
+// drawing draws.
+func (fc *face) load() {
+	fc.font, fc.err = sfnt.Parse(fc.file)
+	if fc.err != nil {
+		return
+	}
+
+	fc.upem = int(fc.font.UnitsPerEm())
+	ppem := fixed.Int26_6(fc.upem << 6) // one pixel per font unit
+	var b sfnt.Buffer
+
+	fc.adv = make(map[rune]int, 224)
+	for _, r := range winAnsiRunes() {
+		gi, err := fc.font.GlyphIndex(&b, r)
+		if err != nil || gi == 0 {
+			continue // not in the font
+		}
+
+		a, err := fc.font.GlyphAdvance(&b, gi, ppem, font.HintingNone)
 		if err != nil {
-			advErr = err
+			fc.err = fmt.Errorf("render: measuring %q in %s: %w", r, fc.pdfName, err)
 			return
 		}
 
-		upem = int(f.UnitsPerEm())
-		ppem := fixed.Int26_6(upem << 6) // one pixel per font unit
-		var b sfnt.Buffer
-
-		adv = make(map[rune]int, 224)
-		for _, r := range winAnsiRunes() {
-			gi, err := f.GlyphIndex(&b, r)
-			if err != nil || gi == 0 {
-				continue // not in the font
-			}
-
-			a, err := f.GlyphAdvance(&b, gi, ppem, font.HintingNone)
-			if err != nil {
-				advErr = fmt.Errorf("render: measuring %q: %w", r, err)
-				return
-			}
-
-			adv[r] = int(a >> 6)
-		}
-	})
-
-	return adv, upem, advErr
+		fc.adv[r] = int(a >> 6)
+	}
 }
 
 // ErrCharacter is a character this font, or a PDF's WinAnsi encoding, can't
@@ -155,18 +182,18 @@ func advances() (map[rune]int, int, error) {
 type ErrCharacter struct{ Char rune }
 
 func (e ErrCharacter) Error() string {
-	return fmt.Sprintf("the character %q can't be printed on a check", e.Char)
+	return fmt.Sprintf("the character %q can't be printed", e.Char)
 }
 
-// Printable reports the first character of s that can't be drawn, if any.
-func Printable(s string) error {
-	a, _, err := advances()
+// Printable reports the first character of s that f can't draw, if any.
+func Printable(f Font, s string) error {
+	fc, err := f.face()
 	if err != nil {
 		return err
 	}
 
 	for _, r := range s {
-		if _, ok := a[r]; !ok {
+		if _, ok := fc.adv[r]; !ok {
 			return ErrCharacter{Char: r}
 		}
 	}
@@ -174,24 +201,24 @@ func Printable(s string) error {
 	return nil
 }
 
-// Width is how wide s is at size points, in millimetres, as both drawings
-// place it.
-func Width(s string, size float64) (float64, error) {
-	a, em, err := advances()
+// Width is how wide s is in f at size points, in millimetres, as both
+// drawings place it.
+func Width(f Font, s string, size float64) (float64, error) {
+	fc, err := f.face()
 	if err != nil {
 		return 0, err
 	}
 
 	units := 0
 	for _, r := range s {
-		w, ok := a[r]
+		w, ok := fc.adv[r]
 		if !ok {
 			return 0, ErrCharacter{Char: r}
 		}
 		units += w
 	}
 
-	return float64(units) / float64(em) * size / ptPerInch * mmPerInch, nil
+	return float64(units) / float64(fc.upem) * size / ptPerInch * mmPerInch, nil
 }
 
 // errEmpty is returned for a page with no size.

@@ -41,9 +41,14 @@ func PNG(d Doc, dpi float64, area Area) (*image.NRGBA, error) {
 	x := func(mm float64) float64 { return px(mm - area.X) }
 	y := func(mm float64) float64 { return px(mm - area.Y) }
 
-	faces := make(map[float64]font.Face)
+	type sized struct {
+		font Font
+		size float64
+	}
+
+	opened := make(map[sized]font.Face)
 	defer func() {
-		for _, f := range faces {
+		for _, f := range opened {
 			f.Close()
 		}
 	}()
@@ -51,18 +56,18 @@ func PNG(d Doc, dpi float64, area Area) (*image.NRGBA, error) {
 	for _, it := range d.Items {
 		switch it := it.(type) {
 		case Text:
-			face, ok := faces[it.Size]
+			face, ok := opened[sized{it.Font, it.Size}]
 			if !ok {
-				f, err := loadFont()
+				fc, err := it.Font.face()
 				if err != nil {
 					return nil, err
 				}
 
-				face, err = opentype.NewFace(f, &opentype.FaceOptions{Size: it.Size, DPI: dpi, Hinting: font.HintingNone})
+				face, err = opentype.NewFace(fc.font, &opentype.FaceOptions{Size: it.Size, DPI: dpi, Hinting: font.HintingNone})
 				if err != nil {
 					return nil, fmt.Errorf("render: a face at %g pt: %w", it.Size, err)
 				}
-				faces[it.Size] = face
+				opened[sized{it.Font, it.Size}] = face
 			}
 
 			if err := drawText(img, face, it, x(it.X), y(it.Baseline), dpi); err != nil {
@@ -96,16 +101,16 @@ func gray(g float64) color.Gray {
 // drawText draws t's glyphs one at a time from (x, baseline), in pixels,
 // advancing by the same widths as the PDF.
 func drawText(img draw.Image, face font.Face, t Text, x, baseline, dpi float64) error {
-	a, em, err := advances()
+	fc, err := t.Font.face()
 	if err != nil {
 		return err
 	}
 
 	src := image.NewUniform(gray(t.Gray))
-	perUnit := t.Size / ptPerInch * dpi / float64(em) // pixels per font unit
+	perUnit := t.Size / ptPerInch * dpi / float64(fc.upem) // pixels per font unit
 
 	for _, r := range t.S {
-		w, ok := a[r]
+		w, ok := fc.adv[r]
 		if !ok {
 			return ErrCharacter{Char: r}
 		}

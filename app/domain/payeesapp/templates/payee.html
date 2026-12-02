@@ -1,0 +1,55 @@
+{{define "title"}}{{.Data.Name}} · Payees · Reconcile Checks{{end}}
+{{define "content"}}
+{{with .Data}}
+<h1>{{.Name}}</h1>
+{{if .Notice}}<p class="notice ok" role="status">{{.Notice}}</p>{{end}}
+{{if .Error}}<p class="notice" role="alert">{{.Error}}</p>{{end}}
+<p><a class="button" href="{{.Envelope}}">Print envelope</a> <a href="/payees">All payees</a></p>
+
+<h2>Address for envelopes</h2>
+<form method="post" action="/payees/address">
+<input type="hidden" name="form_token" value="{{$.FormToken}}">
+<input type="hidden" name="payee" value="{{.Name}}">
+
+<div class="field">
+<label for="name">Name</label>
+<input type="text" id="name" name="name" value="{{.Name}}" required autocomplete="off"{{if eq .Field "name"}} aria-invalid="true" autofocus{{end}}>
+<p class="hint">As the envelope prints it.</p>
+</div>
+
+<div class="field">
+<label for="address">Address</label>
+<textarea id="address" name="address" rows="4"{{if eq .Field "address"}} aria-invalid="true" autofocus{{end}}>{{.Address}}</textarea>
+<p class="hint">Up to four lines below the name. Kept on this computer only: Reconcile keeps no addresses.</p>
+</div>
+
+<button type="submit">Save address</button>
+</form>
+
+{{if .Kept}}
+<form method="post" action="/payees/forget" class="field">
+<input type="hidden" name="form_token" value="{{$.FormToken}}">
+<input type="hidden" name="payee" value="{{.Name}}">
+<button type="submit" class="quiet">Forget the address</button>
+<p class="hint">The checks to {{.Name}} stay in the register.</p>
+</form>
+{{end}}
+
+<h2>Checks from this computer</h2>
+{{if .Checks}}
+<table class="register">
+<thead><tr><th>No.</th><th>Date</th><th class="num">Amount</th><th>Memo</th></tr></thead>
+<tbody>
+{{range .Checks}}<tr{{if eq .State "void"}} class="void"{{end}}>
+<td><a href="/checks/{{.Account}}/{{.Number}}">{{.Number}}</a></td>
+<td>{{.WrittenOn.Format "Jan 2, 2006"}}</td>
+<td class="num">{{.Amount}}</td>
+<td>{{.Memo}}{{if eq .State "void"}} (void){{end}}</td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else}}
+<p>None. Reconcile has the payments made any other way.</p>
+{{end}}
+{{end}}
+{{end}}

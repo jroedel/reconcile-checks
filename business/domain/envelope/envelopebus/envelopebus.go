@@ -345,3 +345,16 @@ func (b *Business) Print(ctx context.Context, r Request) (printbus.Sent, error) 
 
 	return b.cfg.Print.Envelope(ctx, r.Account, r.Number, e, paper)
 }
+
+// Keep saves an address for payee from their page on the Payees screen,
+// without printing: the name and the lines below it, refused as an envelope
+// would refuse them, so that what is kept is what will print.
+func (b *Business) Keep(ctx context.Context, payee, name string, address []string) error {
+	to := To(name, address)
+
+	if _, _, err := b.lines("", to, false); err != nil {
+		return err
+	}
+
+	return b.cfg.Payees.Keep(ctx, payee, to)
+}

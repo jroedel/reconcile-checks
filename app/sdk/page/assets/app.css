@@ -296,6 +296,10 @@ fieldset { border: 0; padding: 0; margin: 0 0 var(--gap); }
 fieldset label { font-weight: 400; }
 legend { font-weight: 600; margin-bottom: 0.25rem; }
 
+/* The Payees screen's search: the field and its button on one row. */
+.search-row { display: flex; gap: 0.5rem; align-items: stretch; }
+.search-row input { flex: 1; min-width: 0; }
+
 /* The register. */
 main:has(.register) { max-width: 72rem; }
 .register { width: 100%; border-collapse: collapse; margin-bottom: var(--gap); }

@@ -143,6 +143,23 @@ func (b *Business) knownToBooks(ctx context.Context, account, payee string) bool
 	return slices.ContainsFunc(names, func(n string) bool { return strings.EqualFold(strings.TrimSpace(n), payee) })
 }
 
+// PayeesInBooks is Reconcile's payees on the account whose names, or any
+// spelling of them, contain q, as Reconcile spells them, at most 20. None
+// when the account isn't linked or Reconcile can't be reached: the Payees
+// screen lists them as a hint, as completion does.
+func (b *Business) PayeesInBooks(ctx context.Context, account, q string) []string {
+	if b.books == nil || strings.TrimSpace(q) == "" {
+		return nil
+	}
+
+	names, err := fromBooks(ctx, func(ctx context.Context) ([]string, error) { return b.books.Payees(ctx, account, strings.TrimSpace(q)) })
+	if err != nil {
+		return nil
+	}
+
+	return names
+}
+
 // PayeesFor completes a payee's name on an account: Reconcile's names first,
 // as Reconcile spells them, so that one plumber doesn't become three
 // spellings; then the register's, for the payees only this computer has

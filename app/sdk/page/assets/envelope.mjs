@@ -64,7 +64,7 @@ if (form && img) {
     // letter.
     async function complete() {
       const mine = ++asked;
-      const q = new URLSearchParams({ account: account(), q: name.value });
+      const q = new URLSearchParams({ account: account(), q: name.value, addresses: "1" });
       const [j, k] = await Promise.all([ask(`/write/payees?${q}`), ask(`/write/defaults?${new URLSearchParams({ account: account(), payee: name.value })}`)]);
       if (mine !== asked) return;
 

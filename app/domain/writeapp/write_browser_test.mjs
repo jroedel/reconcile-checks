@@ -7,7 +7,8 @@
 // follow the typing; that the line under Pay to says whether the payee is
 // known; that choosing a payee already paid offers its last
 // check; that the envelope after it is drawn as it is typed and printed as
-// an envelope; and that the whole of writing, printing and confirming works
+// an envelope, and one printed on its own from the menu; that the Payees
+// screen lists the payee with the address kept; and that the whole of writing, printing and confirming works
 // with the script in the page. The printer is a folder (scripts/testserver.mjs).
 //
 // Set SCREENSHOTS to a directory to keep pictures of the form.
@@ -172,9 +173,20 @@ test("a check is written, printed and confirmed, with the script in the page", {
   assert.equal(alone.Name, "Envelope");
   assert.equal(alone.Type, "envelope");
 
-  // Back to the form, which asks about the tray after an envelope.
+  // Payees, from the menu: the payee with their address, and Print
+  // envelope to them opens the envelope already filled in.
+  stage("payees");
+  await page.evaluate(`location.assign(document.querySelector('a[href="/payees"]').href)`);
+  await page.waitFor(`location.pathname === "/payees" && document.querySelector("table.register")`);
+  await page.waitFor(`document.body.textContent.includes("Attn: Accounts, 100 Main St, Town, ST 00000")`);
+  await shot("payees.png");
+  await page.evaluate(`location.assign([...document.querySelectorAll("a")].find((a) => a.textContent === "Print envelope" && a.href.includes("Plumbing")).href)`);
+  await page.waitFor(`location.pathname === "/envelope" && document.getElementById("name")?.value === "Payee A Plumbing"`);
+  assert.equal(await page.evaluate(`document.getElementById("address").value`), "Attn: Accounts\n100 Main St\nTown, ST 00000");
+
+  // Back to the form.
   await page.evaluate(`location.assign(document.querySelector("a.button.quiet").href)`);
-  await page.waitFor(`document.getElementById("payee") && document.getElementById("envelope-last")`);
+  await page.waitFor(`document.getElementById("payee")`);
 
   // The same payee again: as it is typed, the line says it was paid
   // before; left, its last check is offered.

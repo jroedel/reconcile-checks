@@ -178,6 +178,50 @@ Which way up the stock goes in the tray is settled once, with a plain sheet
 marked "top, this side up", and written in the printer's `feed` in the config
 and in [05](05-printing.md).
 
+## The envelope
+
+Offered after a check ([06](06-writing-a-check.md), "The envelope"), and
+decided 2026-12-01.
+
+**One envelope: the #10**, 9½ × 4⅛ in, **241.3 × 104.8 mm**, the PWG size
+`na_number-10_4.125x9.5in`. The envelopes in use have the return address
+printed at the top left, in a Palatino-like face with the name in small
+capitals. Measured from photographs with a tape, which reads 9½ by about 4⅛;
+to be confirmed with a ruler on the envelope lying flat (open question 4).
+
+**What is printed**, from a layout file like a stock's
+(`layouts/envelope-10.toml`), in millimetres from the envelope's top-left
+corner as it is read:
+
+| Block | Where | Printed as |
+|---|---|---|
+| The address | Its left edge about 4 in (102 mm) from the left; its lines between 2¾ in and ⅝ in above the bottom edge, and at least ½ in from the right | Up to five lines, left-aligned, 12 pt, shrinking to no less than 10 pt before a line is refused with how many characters fit |
+| The return address, only when asked for | About 10 mm in from the top and the left | The account's return address: the first line in small capitals, the rest as written, 10 pt |
+
+The address block sits in the post office's **read area** (the band from ⅝
+in to 2¾ in above the bottom, ½ in in from each side), where its machines
+look for an address. The strip along the bottom, ⅝ in high, is left clear
+for the barcode the post office sprays on. The address is written as typed:
+capitals and punctuation are the person's choice.
+
+**The font** is the envelope's own, a Palatino-like openly licensed face, so
+a printed return address sits beside the pre-printed one without looking
+borrowed ([02](02-architecture.md), "Rendering"). The address uses it too.
+Small capitals are drawn as capitals at a smaller size, since the PDF writer
+uses no font features.
+
+**No calibration.** An address a millimetre or two off is still an address,
+and the address block has room on every side. The printer's check offset is
+not applied to the envelope: it describes where this printer puts ink on a
+check sheet from the same tray, and an envelope is fed differently. If the
+first envelope comes out visibly off, the layout's positions are moved, not
+an offset added.
+
+**The return address lives in the config**, per account, with whether to
+print it by default ([02](02-architecture.md), "The config"). It is never in
+the repository, and neither is a photograph of the envelope: the layout
+describes the envelope in millimetres, like the stock.
+
 ## This repository is public
 
 No image of the real stock is ever committed: a scan or photograph of a check
@@ -198,3 +242,6 @@ pictures.
    frame from the left edge of the sheet.
 3. **One stock for all accounts**, or a different product for another
    account?
+4. **The envelope measured flat**, with a ruler: 241.3 × 104.8 mm (#10) is
+   assumed from photographs. A different size is a different PWG name, and
+   the printer must list it ([05](05-printing.md)).

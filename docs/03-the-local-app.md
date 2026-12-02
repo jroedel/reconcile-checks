@@ -121,9 +121,17 @@ projects ([`CLAUDE.md`](../CLAUDE.md), `.claude/skills/writing-go-web`):
 - **Print**, with the summary on the button ("Print check 1043 to Payee A for
   $1,234.50"). Then, as the printer reports it, *"Did it print correctly?"*
   with **Yes** and **No — void it and reprint on 1044**.
+- After **Yes**, the **envelope** for the check, offered and never assumed:
+  the address, the return-address box, a live preview of what will be
+  printed on the envelope, and a picture of how it goes into the tray
+  ([06](06-writing-a-check.md), "The envelope").
+- Under **Pay to**, a line saying whether the name is one the program knows:
+  paid before, one of Reconcile's payees, or new ([06](06-writing-a-check.md),
+  "Payees").
 
 **Checks** — the register: recent checks, with filters for outstanding,
-void and not yet sent. Void a check from here; send what is waiting.
+void and not yet sent. Void a check from here; send what is waiting; print a
+printed check's envelope again.
 
 **Settings** — what this computer prints for, and how:
 
@@ -132,9 +140,11 @@ void and not yet sent. Void a check from here; send what is waiting.
   up and the offset, with **Print the calibration page**
   ([04](04-stock-and-layout.md), [05](05-printing.md)). A printer is set up
   and calibrated on its own, before any account, so before signing in to
-  Reconcile;
+  Reconcile. Beside the checks' feed, the **envelope feed**, from a short
+  list ([05](05-printing.md), "The envelope job");
 - the accounts this computer prints checks on, from those Reconcile offers,
-  each with its stock and its printer;
+  each with its stock and its printer, and its **return address** for
+  envelopes with whether to print it by default (off);
 - signing in and out of Reconcile ([08](08-signing-in.md));
 - updates: the version, the last check, **Update now**, and any version
   this computer gave up on ([10](10-install-update-and-releases.md));

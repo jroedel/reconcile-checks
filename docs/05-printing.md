@@ -181,6 +181,48 @@ The program still sends `none` with fidelity on every job, so a firmware
 update that changes this shows as a refusal naming `print-scaling`, never as
 a scaled check.
 
+## The envelope job
+
+An envelope ([06](06-writing-a-check.md), "The envelope") is printed with the
+same client, the same two guards (the printer's lists, then `Validate-Job`)
+and `ipp-attribute-fidelity`, and the options of a check but for the paper:
+
+| Option (IPP attribute) | Value | Why |
+|---|---|---|
+| `media-col` → `media-source` | the printer's tray for checks | The M612 takes envelopes only in tray 1 (below), which is the checks' tray |
+| `media-col` → `media-type` | `envelope` | Tells the printer what is in the tray, for its fuser and, perhaps, to stop for it (open question 2) |
+| `media-col` → `media-size` | #10: 104.77 × 241.3 mm | From the envelope's layout ([04](04-stock-and-layout.md)) |
+| `sides`, `print-scaling`, `copies`, `document-format` | as a check | |
+
+The printer's envelope feed is a setting of its own beside the checks'
+`feed`, because an envelope goes in differently from a sheet. It is a
+choice from a short list rather than free text, so that the envelope step
+can show a picture of each ([06](06-writing-a-check.md)); unset, the step
+says it is unconfirmed.
+
+**The M612, asked on 2026-12-01** (`get-printer-attributes`, read-only): it
+lists `na_number-10_4.125x9.5in` in `media-supported` and `envelope` in
+`media-type-supported`, its `printer-kind` includes `envelope`, and its
+`media-col-database` offers #10 **from `tray-1` only**, fed short edge
+first, with the same 4.23 mm margins. It has no envelope feeder. So every
+envelope displaces the checks from tray 1 for one job, which is why the page
+asks for that before and after ([06](06-writing-a-check.md)).
+
 ## Open questions
 
-None yet.
+Both are a person's test, with **plain paper and a plain envelope, never
+check stock**.
+
+1. **Which way the envelope goes in tray 1**: face up or down, flap where,
+   and which short edge first. Settled as the check's feed was, with an
+   envelope marked "top, this side up", printing a test envelope. It also
+   settles whether the PDF's page is drawn as the envelope is read (wide)
+   or as it is fed (tall) for the address to come out the right way up;
+   which one goes in the envelope layout.
+2. **Does the M612 stop and ask for an envelope** when tray 1 is set to
+   Preprinted and Letter on its panel and an envelope job arrives? With
+   **plain paper in tray 1**, send the envelope job. If it stops and asks,
+   it is a second guard against an address printed across a check; if it
+   prints on the paper, the page's instruction is the only guard, and this
+   section says so. Either way nothing on the panel should need changing;
+   if something does, it is written here.

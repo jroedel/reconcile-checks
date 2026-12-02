@@ -10,7 +10,7 @@ what happens after Print.
 | **Account** | The only account, or the one used last | One of the accounts this computer prints for (Settings, [08](08-signing-in.md)) |
 | **Check no.** | Proposed; see "Numbering" | The person looks at the paper and confirms or corrects |
 | **Date** | Today | A date more than a week either side of today, or any date in the future (a post-dated check), is asked about again, not refused |
-| **Pay to** | — | Completes from payees already paid; see "Payees" |
+| **Pay to** | — | Completes from payees already paid, and says underneath whether the name is one the program knows; see "Payees" |
 | **Amount** | — | `1234.5`, `1,234.50` and `$1234.50` are all `$1,234.50`. More than two decimals, zero or negative is refused; over the account's ceiling ([04](04-stock-and-layout.md)) is asked about a second time, with the amount in words. Shown in words underneath as it is typed, so a slipped digit is read before it is printed |
 | **Memo** | The payee's last memo | Optional, but asked; the accountants need the *what for* ([07](07-the-image.md)) |
 | **Stub note** | The payee's last stub note | Optional. Printed on both stubs: the detail the memo is too short for ([04](04-stock-and-layout.md)) |
@@ -118,6 +118,22 @@ still come fresh.
 A payee neither list knows (Reconcile's matched without regard to case) is asked about once: *"Payee B Plumbing is new.
 Keep it?"*, which catches a typo before it is printed on paper.
 
+**A line under the field says which list knows the name**, as it is typed
+(decided 2026-12-01). The matches under the field are a `<datalist>`, which
+the browser draws exactly like its own memory of what was typed in other
+forms, so a name offered there was no sign that the program knew it:
+
+| The name is | The line says |
+|---|---|
+| In the register | *Paid before: $120.00 on November 3, check 1041.* Its amount, memo and stub note are offered, as above |
+| One of Reconcile's payees, not yet paid from this computer | *One of Reconcile's payees.* |
+| In neither | *New payee.* It is still asked about once on Print |
+
+Either of the first two adds *"Address kept for envelopes"* when the
+payee has one (below). The line is a hint, never a refusal; offline, or
+before signing in, Reconcile's list isn't asked, and a name only Reconcile
+knows shows as new, as the question on Print already treats it.
+
 ## After it prints
 
 The page follows the job ([05](05-printing.md)) and then asks:
@@ -144,9 +160,86 @@ the same without the reloads. Either way the question is there from the
 start: the person's eye is the check.
 
 - **Yes**: the check is final. Its image is sent to Reconcile at once, or
-  saved to send later ([07](07-the-image.md)). The form clears for the next
+  saved to send later ([07](07-the-image.md)). Then the envelope is
+  offered (below); either way, **Next check** clears the form for the next
   check, keeping the account and proposing the next number.
 - **No**: void and reprint, below.
+
+## The envelope
+
+Most checks are mailed, so straight after **Yes** the page offers the
+envelope for the check just printed (decided 2026-12-01). It is offered,
+never assumed: **Next check** skips it, and nothing about a check waits on
+it. The check has already been sent to Reconcile when the offer appears.
+
+There is one envelope, the **#10** (9½ × 4⅛ in), with the return address
+already printed on it ([04](04-stock-and-layout.md), "The envelope"). Another
+size is added when another envelope is bought, not before.
+
+```
+┌─────────────────────────────────────────┬────────────────────────────────────────┐
+│ Check 1043 printed, and sent.           │  ┌──────────────────────────────────┐  │
+│                                         │  │                                  │  │
+│ Envelope for Payee A?                   │  │              Payee A             │  │
+│ ┌─────────────────────────────────────┐ │  │              100 Main St         │  │
+│ │ Payee A                             │ │  │              Town ST 00000       │  │
+│ │ 100 Main St                         │ │  └──────────────────────────────────┘  │
+│ │ Town ST 00000                       │ │      what will be printed, live        │
+│ └─────────────────────────────────────┘ │                                        │
+│ [ ] Print the return address            │   ┌─ tray 1 ──────────┐                │
+│                                         │   │  ▭ face up,       │  how to put    │
+│ Take the checks out of tray 1 and put   │   │    flap …         │  it in         │
+│ in one #10 envelope.                    │   └───────────────────┘                │
+│                                         │                                        │
+│ [ Print envelope ]   [ Next check ]     │                                        │
+└─────────────────────────────────────────┴────────────────────────────────────────┘
+```
+
+- **The address**, a box of up to five lines, filled with the payee's name
+  and the address kept for that payee, or the name alone the first time.
+  Each line must fit the envelope's address block; a line that doesn't is
+  refused with how many characters fit, as a long payee is.
+- **Print the return address**, off unless the account's setting says
+  otherwise (Settings, [03](03-the-local-app.md)). The envelopes in use have
+  it printed already; the box is for a plain one.
+- **What will be printed**: a live preview of the envelope, drawn by the
+  same code as the PDF, as the check's preview is ([02](02-architecture.md),
+  "Rendering"). It shows only what the program will put on the envelope: a
+  return address printed on the envelope beforehand is not drawn, because
+  the program doesn't know it; with the box ticked, the account's is.
+- **How to put it in**: a picture of tray 1 with an envelope in it: which
+  side faces up, where the flap is, which edge goes in first. It is drawn
+  for the printer's envelope feed ([05](05-printing.md), "The envelope
+  job"), one picture for each feed the setting offers. Until that feed has
+  been settled with a marked envelope, the step says it is unconfirmed.
+
+**Tray 1 is the checks' tray**, and the printer has no envelope feeder. So
+the stop between the check and the envelope is when the checks come out and
+one envelope goes in. **The printer doesn't check what is in the tray**: it
+prints an envelope job on whatever is there, a check included
+([05](05-printing.md), "The envelope job"). So the person is the guard, and
+the page asks rather than tells:
+
+- **Print envelope** works only once a box is ticked: *"The checks are out
+  of tray 1, and one envelope is in."* It is unticked every time the step
+  is shown, including for **Print it again**, which needs a fresh envelope
+  in the tray too.
+- After the envelope prints: *"Put the checks back in tray 1."*
+- The next check's page, after an envelope, says the same above its Print
+  button: *"An envelope was printed last. Are the checks back in tray 1?"*,
+  beside the checks' own feed. A check printed on an envelope is a misprint
+  like a jam, voided and reprinted, but it costs a number.
+
+**Print envelope** keeps the address for the payee (below), then sends the
+job and follows it as a check's is, without the question: an envelope that
+came out wrong is printed again with **Print it again**, at the cost of an
+envelope. Nothing about the envelope is written to the check's row in the
+register or sent to Reconcile, and the check's image is unchanged.
+
+The envelope can also be printed later, from a printed check's page on the
+Checks screen: **Print envelope**, the same step. A void check offers none.
+
+## Void and reprint
 
 ## Void and reprint
 
@@ -216,3 +309,24 @@ update never restarts the program while a check is `printing`
 The register is what refuses a number twice on this computer, what is sent
 from, and what the Checks screen shows. It is not the books: Reconcile is.
 
+
+### Payee addresses
+
+The addresses for envelopes, in a second table in the same register
+(decided 2026-12-01): one row per payee, written each time an envelope is
+printed with an address, so the address last printed is the one offered
+next.
+
+| Column | |
+|---|---|
+| key | The payee's name folded for case and spaces, so "Payee A" and "payee  a" are one payee, as Reconcile's matching treats them |
+| payee | The name as last printed |
+| address | The address block as last printed, up to five lines |
+| updated at | Unix milliseconds |
+
+Saving is one statement (`INSERT … ON CONFLICT DO UPDATE`). **Kept across
+accounts**: a payee paid from two accounts has one address. **Kept on this
+computer only**: Reconcile keeps no addresses, so the other computer has
+its own, and nothing here is sent to Reconcile or drawn on a check's image.
+Editing or forgetting an address outside the envelope step is
+[later](11-later.md).

@@ -63,8 +63,12 @@ Press Print. The page follows the printer, then asks *"Did it print
 correctly?"*; **Yes**, and the check goes to Reconcile: *"Sent: check 1043
 waiting on Checking A, outstanding."*
 
-Then sign it, tear it off and mail it. Each step is in
-[06](06-writing-a-check.md).
+Then the page offers the envelope: the payee's address, kept from last
+time, and a picture of how the envelope goes into tray 1 in place of the
+checks. **Print envelope**, or **Next check** to skip it.
+
+Then sign it, tear it off, put it in the envelope and mail it. Each step is
+in [06](06-writing-a-check.md).
 
 ## The test the first version must pass
 
@@ -79,8 +83,11 @@ without anybody touching it.
 **In:** the local web app with its live preview; writing one check at a
 time; the stock's layout and calibration per account; printing over IPP to
 any IPP Everywhere printer; the local register; void and reprint; payee
-completion; the image sent to Reconcile, or saved and sent later; signing in
-through Reconcile; installing from one file, and updating itself.
+completion, with a line saying whether a payee is known; the image sent to
+Reconcile, or saved and sent later; signing in through Reconcile;
+installing from one file, and updating itself; a #10 envelope for a check,
+offered after it prints, with the payee's address kept on this computer
+(added 2026-12-01).
 
 **Out** (see [11](11-later.md)): blank stock and MICR printing; printed
 signatures; a mailing address for window envelopes; a Positive Pay file for
@@ -104,6 +111,10 @@ Reconcile's own pages.
 5. reconcile#166 in Reconcile: the `checks` scope and the built-in client
    ([09](09-reconcile-api.md)).
 6. Signing in and sending; send what was saved meanwhile.
+7. The envelope, and the payee's line under Pay to (added 2026-12-01): the
+   line first, then the addresses, the envelope's layout and font, then the
+   step after a check ([06](06-writing-a-check.md), "The envelope"). The
+   first envelope is printed by a person, on a plain envelope.
 
 Steps 2–4 need nothing from Reconcile, and the program is useful without it:
 the checks print, and the images wait.

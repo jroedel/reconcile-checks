@@ -67,6 +67,14 @@ on the paper. A golden test of each keeps them honest
 ([10](10-install-update-and-releases.md)). Which PDF and font libraries to
 use, pure Go only, is decided when the code is written.
 
+**The envelope has a second font** (decided 2026-12-01), so that a printed
+return address matches the one printed on the envelopes beforehand, in a
+Palatino-like face ([04](04-stock-and-layout.md), "The envelope"). The
+check keeps Go Regular, and its PDF embeds only that: the second font goes
+into a PDF only when the page uses it, so no check's bytes or goldens
+change. The same rule holds for both fonts: the PDF's widths and the PNG's
+drawing come from one file, so the preview of an envelope is what prints.
+
 ## Libraries and versions
 
 Decided when the build began (2026-11-20). Pure Go only, so one Linux runner
@@ -78,6 +86,7 @@ builds for every system ([10](10-install-update-and-releases.md)).
 | SQLite | `modernc.org/sqlite` | As every sibling |
 | PDF | Our own small writer in `foundation/render` | A check is text and lines. One TrueType font embedded as a simple font with WinAnsi encoding: deterministic bytes for golden tests, the simplest font for a printer's own PDF interpreter, and no dependency |
 | Font and PNG | Go Regular, from `golang.org/x/image` | Openly licensed; the PDF's widths and the PNG's drawing come from the same font file. Proportional rather than Go Mono, which was the first choice: the stock's date box is 31 mm wide, and "November 20, 2026" in a monospaced font needs 36 |
+| The envelope's font | An openly licensed Palatino-like face, TeX Gyre Pagella the first candidate; chosen when the code is written | Matches the envelope's printed return address. Pagella's outlines are CFF and the PDF writer embeds TrueType, so either it is converted to TrueType (under another name, as its licence asks of a modified font) or the writer learns to embed CFF; whichever is smaller, decided with the code. It must cover what the check's font covers |
 | Config and layouts | TOML, `github.com/BurntSushi/toml` | Readable by hand. Settings rewrites the file, so comments written into it by hand don't survive; `config.example.toml` says so |
 | IPP | `github.com/OpenPrinting/goipp` to encode, our own HTTP and TLS | The encoding is the fiddly part; the transport is a POST |
 | mDNS | Our own, on `golang.org/x/net/dns/dnsmessage` | One-shot queries only ([05](05-printing.md)) |
@@ -131,6 +140,7 @@ tray = "tray-1"                    # the printer's media-source for checks
 media_type = "stationery-preprinted"
 feed = "face up, stubs in first"   # settled with a marked sheet (05)
 offset_mm = { x = 0.0, y = 0.0 }   # from its calibration page (04)
+envelope_feed = ""                 # how an envelope goes in, one of a short list; unset: unconfirmed (05)
 
 [[account]]
 key     = "checking-a"   # this computer's key for it: the register and checks/<key>/ (06)
@@ -140,6 +150,11 @@ last4   = "1234"
 ceiling = "10000.00"     # above it, an amount is asked about again (04)
 stock   = "walmart-voucher-top"   # which layout: the account's paper
 printer = "Office M612"           # the tray, the feed and the offset are its
+return_address = """
+Organization A
+1 Example Rd.
+Example City, ST 00000"""               # for an envelope, when asked for (04)
+envelope_return_address = false   # the box's default: off, the envelopes have it printed (06)
 ```
 
 The real file holds no account or routing number, because the program needs

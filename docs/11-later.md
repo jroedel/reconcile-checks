@@ -4,9 +4,15 @@ Considered, and left out of the first version. Each says what it would cost.
 
 ## Maybe
 
-- **A mailing address on the face, for window envelopes.** Payees would need
-  addresses, which Reconcile does not keep; kept locally, they are one more
-  thing to maintain. Costs a field per payee and a position in the layout.
+- **A mailing address on the face, for window envelopes.** Payees' addresses
+  are now kept on this computer, for printed envelopes
+  ([06](06-writing-a-check.md), "The envelope"), so this costs only a
+  position in the stock's layout, and window envelopes.
+- **A Payees screen**, to correct or forget a kept address without printing
+  an envelope. Until then, an address is changed by printing an envelope
+  with the new one.
+- **Another envelope size.** Only the #10 is in use; another is a layout
+  file and a choice on the envelope step.
 - **A Positive Pay file for the bank**: the checks written, in the bank's
   format, uploaded so the bank refuses any check not in it. Cheap to make
   from the register once the bank's format is known; worth asking the bank.

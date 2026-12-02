@@ -181,6 +181,63 @@ The program still sends `none` with fidelity on every job, so a firmware
 update that changes this shows as a refusal naming `print-scaling`, never as
 a scaled check.
 
+## The envelope job
+
+An envelope ([06](06-writing-a-check.md), "The envelope") is printed with the
+same client, the same two guards (the printer's lists, then `Validate-Job`)
+and `ipp-attribute-fidelity`, and the options of a check but for the paper:
+
+| Option (IPP attribute) | Value | Why |
+|---|---|---|
+| `media-col` → `media-source` | the printer's tray for checks | The M612 takes envelopes only in tray 1 (below), which is the checks' tray |
+| `media-col` → `media-type` | `envelope` | Tells the printer what is in the tray, for its fuser and, perhaps, to stop for it (open question 2) |
+| `media-col` → `media-size` | #10: 104.77 × 241.3 mm | From the envelope's layout ([04](04-stock-and-layout.md)) |
+| `sides`, `print-scaling`, `copies`, `document-format` | as a check | |
+
+The printer's envelope feed is a setting of its own beside the checks'
+`feed`, because an envelope goes in differently from a sheet. It is a
+choice from a short list rather than free text, so that the envelope step
+can show a picture of each ([06](06-writing-a-check.md)); unset, the step
+says it is unconfirmed.
+
+**The M612, asked on 2026-12-01** (`get-printer-attributes`, read-only): it
+lists `na_number-10_4.125x9.5in` in `media-supported` and `envelope` in
+`media-type-supported`, its `printer-kind` includes `envelope`, and its
+`media-col-database` offers #10 **from `tray-1` only**, fed short edge
+first, with the same 4.23 mm margins. It has no envelope feeder. So every
+envelope displaces the checks from tray 1 for one job, which is why the page
+asks for that before and after ([06](06-writing-a-check.md)).
+
+**Which way it goes in**, found on 2026-12-01 by a person printing a test
+envelope (job sent with exactly the options above; `Validate-Job` and
+`Print-Job` both `successful-ok`):
+
+| Printer | Tray | Envelope feed |
+|---|---|---|
+| HP LaserJet M612 | `tray-1`, multipurpose | **Face up, the stamp end in first**, the return-address end in last, the envelope's top edge on the left as you face the printer |
+
+Fed that way, the PDF page is drawn **as fed, tall** (104.77 × 241.3 mm,
+the size the printer lists): **the page's top is the envelope's stamp end**
+and **the page's left is the envelope's top edge**, so the address is
+written up the page, turned a quarter to the left. This is the opposite of
+what was predicted from the check, whose first edge in becomes the page's
+*bottom* ("Which way up", above): the first test envelope came out with its
+address upside down. Don't infer one tray's mapping from another medium's;
+test it.
+
+A second test envelope, drawn with that mapping, came out with the address
+the right way up in the lower middle, above the barcode strip (2026-12-02).
+
+**The M612 doesn't stop for an envelope.** With plain paper in tray 1, set as
+it is for checks, an envelope job (the options above, `Validate-Job` and
+`Print-Job` both `successful-ok`) printed on the paper, completed, and
+reported nothing (2026-12-02). Asking for `media-type=envelope` and the #10
+size with fidelity set is honoured in the request and not checked against
+what is in the tray. So **nothing in the printer keeps an envelope's address
+off a check**, and the reverse holds for a check job meeting an envelope.
+The only guard is the person, and the envelope step asks them in so many
+words before it prints ([06](06-writing-a-check.md), "The envelope").
+
 ## Open questions
 
 None yet.

@@ -261,13 +261,31 @@ jobs:
         run: |
           version=${{ steps.version.outputs.version }}
 
-          id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
-                 --jq ".[] | select(.tag_name == \"$version\" and .draft) | .id" | head -1)
+          # GitHub's list of releases can lag the release just made: on
+          # 2026-12-02, after an Actions outage, the draft made half a second
+          # before was missing from it on three attempts in a row, though
+          # each attempt's list did show the drafts the attempts before had
+          # left. So the draft is looked for again, for up to two minutes,
+          # before the gate says there is none; and the newest is taken
+          # (the highest id), so that a stale draft the list was too late to
+          # show the step before is never the one published.
+          ls -1 dist/ | sort > "$RUNNER_TEMP/built.txt"
+
+          id=
+          for try in $(seq 1 12); do
+            id=$(gh api "repos/$GITHUB_REPOSITORY/releases?per_page=100" \
+                   --jq ".[] | select(.tag_name == \"$version\" and .draft) | .id" | sort -n | tail -1)
+
+            if [ -n "$id" ]; then
+              gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets" --paginate --jq '.[].name' | sort > "$RUNNER_TEMP/attached.txt"
+              cmp -s "$RUNNER_TEMP/built.txt" "$RUNNER_TEMP/attached.txt" && break
+            fi
+
+            echo "::notice::the draft for $version isn't listed with every file yet (try $try of 12); asking again in 10s"
+            sleep 10
+          done
 
           [ -n "$id" ] || { echo "::error::no draft for $version"; exit 1; }
-
-          gh api "repos/$GITHUB_REPOSITORY/releases/$id/assets" --paginate --jq '.[].name' | sort > "$RUNNER_TEMP/attached.txt"
-          ls -1 dist/ | sort > "$RUNNER_TEMP/built.txt"
 
           diff -u "$RUNNER_TEMP/built.txt" "$RUNNER_TEMP/attached.txt" || {
             echo "::error::the draft does not carry what the build made (- built, + attached)"

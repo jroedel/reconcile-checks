@@ -245,7 +245,9 @@ As in sion-backup, hand-rolled with `make` and `gh`, no GoReleaser:
   apply as they are: a draft has no tag yet, so it is found by id
   and `tag_name`, not `gh release view vX`; GitHub allows several drafts with
   one tag, so a re-run deletes stale drafts and refuses an already-published
-  one; a re-run uses the workflow file from its own commit, so a fix to the
+  one. GitHub's list of releases can be late to show the draft just made
+  (2026-12-02, after an Actions outage, three attempts in a row), so the
+  gate asks again for up to two minutes and takes the newest draft; a re-run uses the workflow file from its own commit, so a fix to the
   workflow is a new merge, which push to deploy makes the natural way anyway.
 - **Upload everything in `dist/`** and compare what is attached with
   `ls dist`, rather than a list of patterns: sion-backup v0.6.3 shipped

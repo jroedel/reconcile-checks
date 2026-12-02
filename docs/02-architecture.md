@@ -75,6 +75,14 @@ into a PDF only when the page uses it, so no check's bytes or goldens
 change. The same rule holds for both fonts: the PDF's widths and the PNG's
 drawing come from one file, so the preview of an envelope is what prints.
 
+**An envelope is drawn as it is read and turned onto its paper.** Its
+layout is wide, in millimetres from the envelope's top-left corner, and the
+PNG is that drawing. The printer is fed the envelope short edge first, so
+the PDF's page is tall and the drawing is given a quarter turn onto it
+(`render.Doc.Turn`). How many quarters is the printer's feed, not the
+envelope's ([05](05-printing.md), "The envelope job"), applied by the
+caller as a check's offset is.
+
 ## Libraries and versions
 
 Decided when the build began (2026-11-20). Pure Go only, so one Linux runner
@@ -86,7 +94,7 @@ builds for every system ([10](10-install-update-and-releases.md)).
 | SQLite | `modernc.org/sqlite` | As every sibling |
 | PDF | Our own small writer in `foundation/render` | A check is text and lines. One TrueType font embedded as a simple font with WinAnsi encoding: deterministic bytes for golden tests, the simplest font for a printer's own PDF interpreter, and no dependency |
 | Font and PNG | Go Regular, from `golang.org/x/image` | Openly licensed; the PDF's widths and the PNG's drawing come from the same font file. Proportional rather than Go Mono, which was the first choice: the stock's date box is 31 mm wide, and "November 20, 2026" in a monospaced font needs 36 |
-| The envelope's font | An openly licensed Palatino-like face, TeX Gyre Pagella the first candidate; chosen when the code is written | Matches the envelope's printed return address. Pagella's outlines are CFF and the PDF writer embeds TrueType, so either it is converted to TrueType (under another name, as its licence asks of a modified font) or the writer learns to embed CFF; whichever is smaller, decided with the code. It must cover what the check's font covers |
+| The envelope's font | TeX Gyre Pagella 2.501, converted to TrueType outlines and renamed "Reconcile Checks Pagella" (decided 2026-12-02; `foundation/render/fonts/`) | Palatino-like, to match the envelope's printed return address. Its original CFF outlines use "flex" curves, which Go's font reader can't draw, so the preview had missing letters; converted once by `scripts/fonts/pagella-to-truetype.py`, the same TrueType file serves the PNG and the PDF, and the PDF writer stays a TrueType one. Renamed because the GUST licence asks it of a changed font. It covers every character the check's font does, which a test keeps true |
 | Config and layouts | TOML, `github.com/BurntSushi/toml` | Readable by hand. Settings rewrites the file, so comments written into it by hand don't survive; `config.example.toml` says so |
 | IPP | `github.com/OpenPrinting/goipp` to encode, our own HTTP and TLS | The encoding is the fiddly part; the transport is a POST |
 | mDNS | Our own, on `golang.org/x/net/dns/dnsmessage` | One-shot queries only ([05](05-printing.md)) |

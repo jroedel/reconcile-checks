@@ -177,19 +177,19 @@ func (e TooLong) Error() string {
 	return fmt.Sprintf("The %s is too long to print: about %d characters fit.", e.Field, e.Fits)
 }
 
-// BadCharacter is a character the check's font can't print.
+// BadCharacter is a character the font can't print.
 type BadCharacter struct {
 	Field string
 	Char  rune
 }
 
 func (e BadCharacter) Error() string {
-	return fmt.Sprintf("The %s has %q, which can't be printed on a check. Leave it out, or use a plain letter instead.", e.Field, e.Char)
+	return fmt.Sprintf("The %s has %q, which can't be printed. Leave it out, or use a plain letter instead.", e.Field, e.Char)
 }
 
 // fit places s in f, at the layout's size or smaller down to its minimum.
 func (l Layout) fit(name string, f Field, s string) (render.Text, error) {
-	if err := render.Printable(s); err != nil {
+	if err := render.Printable(render.GoRegular, s); err != nil {
 		if ce, ok := errors.AsType[render.ErrCharacter](err); ok {
 			return render.Text{}, BadCharacter{Field: name, Char: ce.Char}
 		}
@@ -198,7 +198,7 @@ func (l Layout) fit(name string, f Field, s string) (render.Text, error) {
 	}
 
 	for size := l.Size; size >= l.MinSize-1e-9; size -= 0.5 {
-		w, err := render.Width(s, size)
+		w, err := render.Width(render.GoRegular, s, size)
 		if err != nil {
 			return render.Text{}, err
 		}
@@ -215,13 +215,13 @@ func (l Layout) fit(name string, f Field, s string) (render.Text, error) {
 func (l Layout) fits(width float64, s string) int {
 	n := 0
 	for i := range s {
-		if w, err := render.Width(s[:i], l.MinSize); err != nil || w > width {
+		if w, err := render.Width(render.GoRegular, s[:i], l.MinSize); err != nil || w > width {
 			break
 		}
 		n = len([]rune(s[:i]))
 	}
 
-	if w, err := render.Width(s, l.MinSize); err == nil && w <= width {
+	if w, err := render.Width(render.GoRegular, s, l.MinSize); err == nil && w <= width {
 		n = len([]rune(s))
 	}
 
@@ -232,7 +232,7 @@ func (l Layout) fits(width float64, s string) int {
 // on the right, after a space, for words. Nothing can then be written in
 // front of an amount, or after its words.
 func fill(s string, width, size float64, fillLeft bool) (string, error) {
-	star, err := render.Width("*", size)
+	star, err := render.Width(render.GoRegular, "*", size)
 	if err != nil {
 		return "", err
 	}
@@ -241,7 +241,7 @@ func fill(s string, width, size float64, fillLeft bool) (string, error) {
 		s += " "
 	}
 
-	w, err := render.Width(s, size)
+	w, err := render.Width(render.GoRegular, s, size)
 	if err != nil {
 		return "", err
 	}

@@ -1,0 +1,37 @@
+# The #10 envelope, 9.5 x 4.125 in (docs/04-stock-and-layout.md, "The
+# envelope"). Millimetres from the envelope's top-left corner as it is read,
+# wide; the page is turned onto the paper as the printer is fed, which is
+# the printer's (docs/05-printing.md, "The envelope job").
+#
+# The address's first line and spacing were tried on a real envelope on
+# 2026-12-02 and came out clear of the printed return address and of the
+# post office's barcode strip.
+name = "#10 envelope"
+
+[page]
+width = 241.3
+height = 104.775
+media = "na_number-10_4.125x9.5in"
+
+# Up to five lines, from about 4 in in, to half an inch from the right edge;
+# the last line's baseline must stay above the barcode strip.
+[address]
+x = 102
+baseline = 58
+width = 126.6
+lines = 5
+gap = 6
+size = 12
+min_size = 10
+
+# Only when asked for. The first line in small capitals, as on the
+# envelopes printed beforehand.
+[return]
+x = 12
+baseline = 15
+width = 100
+lines = 4
+gap = 4.5
+size = 10
+min_size = 8
+small_caps = 0.8

@@ -189,13 +189,14 @@ printed at the top left, in a Palatino-like face with the name in small
 capitals. Measured with a tape, and confirmed by the person on 2026-12-01.
 
 **What is printed**, from a layout file like a stock's
-(`layouts/envelope-10.toml`), in millimetres from the envelope's top-left
-corner as it is read:
+(`layouts/envelope/number-10.toml`, in a folder of its own so that it is
+never offered as a check's stock), in millimetres from the envelope's
+top-left corner as it is read:
 
 | Block | Where | Printed as |
 |---|---|---|
 | The address | Its left edge about 4 in (102 mm) from the left; its lines between 2¾ in and ⅝ in above the bottom edge, and at least ½ in from the right | Up to five lines, left-aligned, 12 pt, shrinking to no less than 10 pt before a line is refused with how many characters fit |
-| The return address, only when asked for | About 10 mm in from the top and the left | The account's return address: the first line in small capitals, the rest as written, 10 pt |
+| The return address, only when asked for | 12 mm from the left, its first baseline 15 mm from the top | Up to four lines of the account's return address: the first in small capitals, the rest as written, 10 pt, shrinking to no less than 8 |
 
 Tried on a real envelope on 2026-12-02 ([05](05-printing.md), "The envelope
 job"): the address's left edge 102 mm from the envelope's left, its first
@@ -212,8 +213,9 @@ capitals and punctuation are the person's choice.
 **The font** is the envelope's own, a Palatino-like openly licensed face, so
 a printed return address sits beside the pre-printed one without looking
 borrowed ([02](02-architecture.md), "Rendering"). The address uses it too.
-Small capitals are drawn as capitals at a smaller size, since the PDF writer
-uses no font features.
+Small capitals are drawn as capitals at 0.8 of the size, since the PDF
+writer uses no font features. A block's lines are one size: a line a little
+too long shrinks the whole block, not itself.
 
 **No calibration.** An address a millimetre or two off is still an address,
 and the address block has room on every side. The printer's check offset is

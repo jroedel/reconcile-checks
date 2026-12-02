@@ -88,7 +88,7 @@ func within(t *testing.T, what string, d render.Doc) {
 	for _, it := range d.Items {
 		switch it := it.(type) {
 		case render.Text:
-			w, err := render.Width(it.S, it.Size)
+			w, err := render.Width(render.GoRegular, it.S, it.Size)
 			if err != nil {
 				t.Fatal(err)
 			}
@@ -139,7 +139,7 @@ func TestTheAmountIsPaddedAndTheWordsFilled(t *testing.T) {
 	}
 
 	// The fill reaches the end of the line, and not past it.
-	w, _ := render.Width(words, l.Size)
+	w, _ := render.Width(render.GoRegular, words, l.Size)
 	if w > l.Fields.Words.Width || w < l.Fields.Words.Width-3 {
 		t.Errorf("the filled words are %.1f mm on a %.1f mm line", w, l.Fields.Words.Width)
 	}
@@ -165,7 +165,7 @@ func TestALongPayeeShrinksBeforeItIsRefused(t *testing.T) {
 	c := sample()
 	c.Payee = strings.Repeat("x", 20)
 	for {
-		w, _ := render.Width(c.Payee+"x", l.Size)
+		w, _ := render.Width(render.GoRegular, c.Payee+"x", l.Size)
 		if w > l.Fields.Payee.Width {
 			break
 		}
@@ -323,7 +323,14 @@ func TestGoldenImage(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	path := filepath.Join("testdata", "image.golden.png")
+	goldenImage(t, "image.golden.png", "the check image", img)
+}
+
+// goldenImage compares img with the golden PNG name, by its pixels.
+func goldenImage(t *testing.T, name, what string, img image.Image) {
+	t.Helper()
+
+	path := filepath.Join("testdata", name)
 
 	if *update {
 		var b bytes.Buffer
@@ -345,12 +352,12 @@ func TestGoldenImage(t *testing.T) {
 	}
 
 	if diff := pixelsDiffer(img, want); diff != "" {
-		got := filepath.Join(t.TempDir(), "image.png")
+		got := filepath.Join(t.TempDir(), name)
 		var b bytes.Buffer
 		png.Encode(&b, img)
 		os.WriteFile(got, b.Bytes(), 0o600)
 
-		t.Errorf("the check image changed: %s. Look at %s; if the change is meant, run make golden and say in the pull request what moved", diff, got)
+		t.Errorf("%s changed: %s. Look at %s; if the change is meant, run make golden and say in the pull request what moved", what, diff, got)
 	}
 }
 

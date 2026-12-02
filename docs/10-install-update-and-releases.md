@@ -285,6 +285,9 @@ As in sion-backup, hand-rolled with `make` and `gh`, no GoReleaser:
 - `make cross`: the build for every target type-checks on each push.
 - `govulncheck`. `permissions: contents: read`, a concurrency group that
   cancels a stale run, `go-version-file: go.mod`.
+- **Not on a pull request that changes only docs** (`docs/`, any `.md`,
+  `.claude/`), the same paths that make no release (decided 2026-12-02).
+  None of main's checks is required, so a skipped run blocks nothing.
 - Dependabot opens pull requests for Go modules and Actions, weekly,
   grouped, and `go-version.yml` one for each Go patch release. **A person
   merges them**, like any other: there is no auto-merge here, because a merge

@@ -94,12 +94,12 @@ func (b *Business) Questions(ctx context.Context, nc NewCheck) ([]Question, erro
 	}
 
 	if payee := strings.TrimSpace(nc.Payee); payee != "" {
-		_, known, err := b.Defaults(ctx, payee)
+		known, _, err := b.Known(ctx, nc.Account, payee)
 		if err != nil {
 			return nil, err
 		}
 
-		if !known && !b.knownToBooks(ctx, nc.Account, payee) {
+		if known == PayeeNew {
 			ask(AskNewPayee, fmt.Sprintf("%s is new. Keep it?", payee))
 		}
 	}

@@ -368,6 +368,49 @@ func (b *Business) Defaults(ctx context.Context, payee string) (Check, bool, err
 	return c, true, nil
 }
 
+// PayeeKnown is which list knows a payee's name (docs/06, "Payees"): the
+// line under Pay to, and whether Print asks about a new payee.
+type PayeeKnown int
+
+const (
+	// PayeeNew is a name neither the register nor Reconcile has, asked about
+	// once on Print.
+	PayeeNew PayeeKnown = iota
+
+	// PayeeInRegister has been paid from this computer, and its last check
+	// comes with it.
+	PayeeInRegister
+
+	// PayeeInReconcile is one of Reconcile's payees on the account, spelt
+	// any way but its case, not yet paid from this computer.
+	PayeeInReconcile
+)
+
+// Known is which list knows payee, with the register's last check to them
+// when it is the register. The register is asked first and Reconcile only
+// when the register doesn't know the name, so a payee paid before costs no
+// call. A Reconcile that can't be reached, or an account not linked to it,
+// knows nobody: the answer is a hint, and the question on Print is what
+// catches a typo.
+func (b *Business) Known(ctx context.Context, account, payee string) (PayeeKnown, Check, error) {
+	payee = strings.TrimSpace(payee)
+	if payee == "" {
+		return PayeeNew, Check{}, nil
+	}
+
+	c, ok, err := b.Defaults(ctx, payee)
+	switch {
+	case err != nil:
+		return PayeeNew, Check{}, err
+	case ok:
+		return PayeeInRegister, c, nil
+	case b.knownToBooks(ctx, account, payee):
+		return PayeeInReconcile, Check{}, nil
+	}
+
+	return PayeeNew, Check{}, nil
+}
+
 // Payees completes a payee's name from the register.
 func (b *Business) Payees(ctx context.Context, q string, n int) ([]string, error) {
 	return b.store.Payees(ctx, strings.TrimSpace(q), n)

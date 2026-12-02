@@ -46,6 +46,7 @@
 <label for="payee">Pay to</label>
 <input type="text" id="payee" name="payee" value="{{.Form.Payee}}" list="payees" required autocomplete="off"{{if eq .Field "payee"}} aria-invalid="true" autofocus{{end}}>
 <datalist id="payees">{{range .Payees}}<option value="{{.}}">{{end}}</datalist>
+<p class="hint" id="payee-known" aria-live="polite">{{.Known}}</p>
 </div>
 
 <div class="field">

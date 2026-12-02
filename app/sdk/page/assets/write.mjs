@@ -1,8 +1,9 @@
 // The Write a check page, live (docs/03-the-local-app.md, "The screens"): the
 // preview drawn again a moment after each change, the amount in words under
 // the amount, the Print button saying what it will print, a payee's last
-// check offered when a payee already paid is chosen, and the number proposed
-// again when the account changes.
+// check offered when a payee already paid is chosen, the line under Pay to
+// saying whether the program knows the name, and the number proposed again
+// when the account changes.
 //
 // The form works without any of this; the script only keeps the page up to
 // date while it is being filled in. Everything it shows, it asks the server
@@ -72,8 +73,27 @@ if (form) {
     if (button && !asking) button.textContent = summary(fields(), figures);
   }
 
+  // The line under Pay to: which list knows the name (docs/06, "Payees").
+  // As the name is typed it shows only a name the program knows, since
+  // every name is "new" until its last letter; "New payee." waits for the
+  // field to be left. Answers to an earlier key are dropped.
+  const known = $("payee-known");
+  let knowing = 0;
+
+  async function sayKnown(left) {
+    const mine = ++knowing;
+    const payee = form.elements.payee.value;
+    const j = await ask(`/write/defaults?account=${encodeURIComponent(form.elements.account.value)}&payee=${encodeURIComponent(payee)}`);
+    if (mine !== knowing) return null;
+
+    if (known) known.textContent = left || !j.new ? j.known : "";
+    return j;
+  }
+
   async function offerLast() {
-    const j = await ask(`/write/defaults?payee=${encodeURIComponent(form.elements.payee.value)}`);
+    const j = await sayKnown(true);
+    if (!j) return;
+
     const changes = fillEmpty(fields(), j);
 
     for (const [name, value] of Object.entries(changes)) {
@@ -125,6 +145,9 @@ if (form) {
 
   const completeSoon = debounce(() => complete().catch(() => {}), 200);
   form.elements.payee?.addEventListener("input", completeSoon);
+
+  const knownSoon = debounce(() => sayKnown(false).catch(() => {}), 300);
+  form.elements.payee?.addEventListener("input", knownSoon);
 
   // A payee chosen from the list, or typed and left: offer its last check.
   form.elements.payee?.addEventListener("change", () => offerLast().catch(() => {}));

@@ -67,6 +67,10 @@ func (f finder) Browse(_ context.Context, service string) ([]mdns.Service, error
 	}}, nil
 }
 
+// setup is the whole program on fakes, in temporary folders of the test's
+// own. Every test here runs in parallel because nothing in a fixture is
+// shared: a test that needs something global leaves out t.Parallel and says
+// why.
 func setup(t *testing.T) *fixture {
 	t.Helper()
 
@@ -195,6 +199,8 @@ func (f *fixture) token() url.Values {
 // Each route, reached the wrong way, is refused by the gate that should
 // refuse it -- and reached the right way, is answered.
 func TestTheGates(t *testing.T) {
+	t.Parallel()
+
 	f := setup(t)
 
 	cases := []struct {
@@ -249,6 +255,8 @@ func TestTheGates(t *testing.T) {
 }
 
 func TestQuitFromOurOwnPageCloses(t *testing.T) {
+	t.Parallel()
+
 	f := setup(t)
 
 	w := f.do(req{method: "POST", path: "/quit", session: true, site: "same-origin", origin: "http://" + host, form: f.token()})
@@ -266,6 +274,8 @@ func TestQuitFromOurOwnPageCloses(t *testing.T) {
 // A second start: the launch key buys a fresh token, the token buys the
 // session cookie once, and only once.
 func TestASecondStartGetsInWithTheLaunchKey(t *testing.T) {
+	t.Parallel()
+
 	f := setup(t)
 
 	w := f.do(req{method: "POST", path: "/launch", form: url.Values{"key": {base64.RawURLEncoding.EncodeToString(f.keys.Launch)}}})
@@ -305,6 +315,8 @@ func TestASecondStartGetsInWithTheLaunchKey(t *testing.T) {
 // The first start after installing opens at Settings; nothing else in the
 // query can send the browser anywhere.
 func TestTheFirstStartOpensAtSettings(t *testing.T) {
+	t.Parallel()
+
 	f := setup(t)
 
 	for to, want := range map[string]string{"settings": "/settings", "https://evil.example": "/", "/checks": "/"} {
@@ -316,6 +328,8 @@ func TestTheFirstStartOpensAtSettings(t *testing.T) {
 }
 
 func TestEveryAnswerCarriesThePolicy(t *testing.T) {
+	t.Parallel()
+
 	f := setup(t)
 
 	w := f.do(req{method: "GET", path: "/", session: true})
@@ -330,6 +344,8 @@ func TestEveryAnswerCarriesThePolicy(t *testing.T) {
 
 // The page links its own files, and each is served under its hash, for ever.
 func TestTheEmbeddedFilesAreServedUnderTheirHash(t *testing.T) {
+	t.Parallel()
+
 	f := setup(t)
 
 	page := f.do(req{method: "GET", path: "/", session: true}).Body.String()
@@ -371,6 +387,8 @@ func find(page, name string) string {
 // account exists; then an account is set up on it -- all through the pages,
 // as a person would.
 func TestSettingUpAPrinterCalibratingItAndAddingAnAccount(t *testing.T) {
+	t.Parallel()
+
 	f := setup(t)
 
 	post := func(path string, form url.Values) *httptest.ResponseRecorder {
@@ -537,6 +555,8 @@ func check(number string) url.Values {
 // voided and reprinted; the register shows both; and every way printing can
 // fail leaves the register telling the truth.
 func TestWritingAndPrintingAChecksThroughThePages(t *testing.T) {
+	t.Parallel()
+
 	f := setup(t)
 	f.account(t)
 
@@ -658,6 +678,8 @@ func TestWritingAndPrintingAChecksThroughThePages(t *testing.T) {
 // What the page's script asks as the form is typed: the server's own answers,
 // from the code that prints.
 func TestWhatTheScriptAsks(t *testing.T) {
+	t.Parallel()
+
 	f := setup(t)
 	f.account(t)
 
@@ -701,6 +723,8 @@ func TestWhatTheScriptAsks(t *testing.T) {
 // Settings says whether this copy updates itself, and a copy that can't
 // refuses Update now, saying why rather than pretending to look.
 func TestSettingsSaysWhetherThisCopyUpdates(t *testing.T) {
+	t.Parallel()
+
 	f := setup(t)
 
 	if page := f.get(t, "/settings"); !strings.Contains(page, "<h2>Updates</h2>") || !strings.Contains(page, "development build") {
@@ -770,6 +794,8 @@ func (f *fixture) signIn(t *testing.T) {
 // account here, its name, last four and key filled in; one already here is
 // linked; and signing out forgets the key.
 func TestSigningInAndPrintingOnReconcilesAccounts(t *testing.T) {
+	t.Parallel()
+
 	f := setup(t)
 
 	page := f.get(t, "/settings")
@@ -866,6 +892,8 @@ func TestSigningInAndPrintingOnReconcilesAccounts(t *testing.T) {
 // The person saying no on Reconcile's page comes back to a page that says
 // so, signed in to nothing.
 func TestASignInTurnedDownSaysSo(t *testing.T) {
+	t.Parallel()
+
 	f := setup(t)
 	f.books.Deny(true)
 
@@ -892,6 +920,8 @@ func TestASignInTurnedDownSaysSo(t *testing.T) {
 // from Reconcile, and with Reconcile away the check prints once the warning
 // is answered.
 func TestTheNumberIsCheckedWithReconcileBeforePrinting(t *testing.T) {
+	t.Parallel()
+
 	f := setup(t)
 	f.account(t)
 	f.signIn(t)
@@ -950,6 +980,8 @@ func TestTheNumberIsCheckedWithReconcileBeforePrinting(t *testing.T) {
 // and through this computer's key; offline it waits, and Send now sends it;
 // voided later, its void follows it.
 func TestAPrintedCheckIsSentToReconcile(t *testing.T) {
+	t.Parallel()
+
 	f := setup(t)
 	f.account(t)
 	f.signIn(t)

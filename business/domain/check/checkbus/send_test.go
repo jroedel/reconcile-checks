@@ -68,6 +68,8 @@ func (e *env) get(t *testing.T, n int) checkbus.Check {
 }
 
 func TestACheckIsSentWhenItIsConfirmed(t *testing.T) {
+	t.Parallel()
+
 	s := newSender()
 	e := setupWith(t, nil, s)
 
@@ -100,6 +102,8 @@ func TestACheckIsSentWhenItIsConfirmed(t *testing.T) {
 }
 
 func TestOfflineACheckWaitsLongerEachTry(t *testing.T) {
+	t.Parallel()
+
 	s := newSender()
 	s.all = errors.New("Reconcile can't be reached just now")
 	e := setupWith(t, nil, s)
@@ -146,6 +150,8 @@ func TestOfflineACheckWaitsLongerEachTry(t *testing.T) {
 }
 
 func TestARefusalWaitsForThePerson(t *testing.T) {
+	t.Parallel()
+
 	s := newSender()
 	s.send[1043] = checkbus.Refused{Sentence: "Check 1043 in this account says something else.", Conflict: "Reconcile's check 1043: to Payee B for $120.00."}
 	e := setupWith(t, nil, s)
@@ -181,6 +187,8 @@ func TestARefusalWaitsForThePerson(t *testing.T) {
 }
 
 func TestSignedOutNothingIsTriedOrCounted(t *testing.T) {
+	t.Parallel()
+
 	s := newSender()
 	s.all = checkbus.ErrSignedOut
 	e := setupWith(t, nil, s)
@@ -197,6 +205,8 @@ func TestSignedOutNothingIsTriedOrCounted(t *testing.T) {
 }
 
 func TestAVoidIsSentAfterItsCheckAndOnlyThen(t *testing.T) {
+	t.Parallel()
+
 	t.Run("a check sent, voided later", func(t *testing.T) {
 		s := newSender()
 		e := setupWith(t, nil, s)
@@ -312,6 +322,8 @@ func TestAVoidIsSentAfterItsCheckAndOnlyThen(t *testing.T) {
 }
 
 func TestNoSenderKeepsEveryCheckHere(t *testing.T) {
+	t.Parallel()
+
 	e := setup(t)
 	e.write(t, form(1043), true)
 
@@ -325,6 +337,8 @@ func TestNoSenderKeepsEveryCheckHere(t *testing.T) {
 }
 
 func TestRunSendsAtOnceWhenNudged(t *testing.T) {
+	t.Parallel()
+
 	s := newSender()
 	e := setupWith(t, nil, s)
 

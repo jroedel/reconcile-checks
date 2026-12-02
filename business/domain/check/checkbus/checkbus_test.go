@@ -49,6 +49,13 @@ func setup(t *testing.T) *env {
 
 // setupWith is a register asking books as Reconcile, nil for none, and
 // sending to sender, if one is given.
+//
+// Every test in this package runs in parallel, and can because of this:
+// each gets its own register, folder, clock and fakes, and nothing in the
+// package is shared but the read-only today. Writing a check renders its
+// image, which under the race detector is about two seconds, so one after
+// another the package took eighty. A test added here that shares something
+// must say so and leave out t.Parallel.
 func setupWith(t *testing.T, books checkbus.Books, sender ...checkbus.Sender) *env {
 	t.Helper()
 
@@ -151,6 +158,8 @@ func exists(path string) bool {
 }
 
 func TestTheNumberProposedIsOneMoreThanTheHighest(t *testing.T) {
+	t.Parallel()
+
 	e := setup(t)
 
 	p, err := e.bus.Propose(t.Context(), "checking-a")
@@ -183,6 +192,8 @@ func TestTheNumberProposedIsOneMoreThanTheHighest(t *testing.T) {
 }
 
 func TestANumberIsTakenOnce(t *testing.T) {
+	t.Parallel()
+
 	e := setup(t)
 
 	c := e.write(t, form(1043), false)
@@ -220,6 +231,8 @@ func TestANumberIsTakenOnce(t *testing.T) {
 
 // Two presses of Print at once: one has the number, and the other is told so.
 func TestTwoPressesAtOnceTakeTheNumberOnce(t *testing.T) {
+	t.Parallel()
+
 	e := setup(t)
 
 	var (
@@ -254,6 +267,8 @@ func TestTwoPressesAtOnceTakeTheNumberOnce(t *testing.T) {
 }
 
 func TestWhatCanNeverPrintIsRefusedAndTakesNoNumber(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		change func(*checkbus.NewCheck)
 		field  string
@@ -301,6 +316,8 @@ func TestWhatCanNeverPrintIsRefusedAndTakesNoNumber(t *testing.T) {
 // The PDF kept is the one printed: shifted by the printer's offset. The image
 // is not, since it shows the check, not this printer (docs/07).
 func TestThePDFKeptCarriesTheOffset(t *testing.T) {
+	t.Parallel()
+
 	e := setup(t)
 
 	nc := form(1043)
@@ -333,6 +350,8 @@ func TestThePDFKeptCarriesTheOffset(t *testing.T) {
 }
 
 func TestAnUnknownAccountIsRefused(t *testing.T) {
+	t.Parallel()
+
 	e := setup(t)
 
 	nc := form(1043)
@@ -345,6 +364,8 @@ func TestAnUnknownAccountIsRefused(t *testing.T) {
 
 // Each question is asked until it is answered, and then the check prints.
 func TestTheQuestionsAreAskedAgainNotRefused(t *testing.T) {
+	t.Parallel()
+
 	cases := map[string]struct {
 		change func(*checkbus.NewCheck)
 		code   checkbus.Code
@@ -392,6 +413,8 @@ func TestTheQuestionsAreAskedAgainNotRefused(t *testing.T) {
 }
 
 func TestDatesWithinAWeekAndAtTheCeilingAreNotAsked(t *testing.T) {
+	t.Parallel()
+
 	e := setup(t)
 
 	for _, d := range []int{-7, -1, 0} {
@@ -411,6 +434,8 @@ func TestDatesWithinAWeekAndAtTheCeilingAreNotAsked(t *testing.T) {
 }
 
 func TestAPayeePaidBeforeIsNotNewAndBringsItsLastCheck(t *testing.T) {
+	t.Parallel()
+
 	e := setup(t)
 
 	e.write(t, form(1043), true)
@@ -443,6 +468,8 @@ func TestAPayeePaidBeforeIsNotNewAndBringsItsLastCheck(t *testing.T) {
 }
 
 func TestPayeesComplete(t *testing.T) {
+	t.Parallel()
+
 	e := setup(t)
 
 	for i, p := range []string{"Payee A Plumbing", "Payee B Gardening", "100% Payee_C", "payee a plumbing"} {
@@ -472,6 +499,8 @@ func TestPayeesComplete(t *testing.T) {
 }
 
 func TestTheLastAccountUsedIsRemembered(t *testing.T) {
+	t.Parallel()
+
 	e := setup(t)
 
 	if a, _ := e.bus.LastAccount(t.Context()); a != "" {
@@ -489,6 +518,8 @@ func TestTheLastAccountUsedIsRemembered(t *testing.T) {
 }
 
 func TestConfirmingIsOnceAndOnlyWhilePrinting(t *testing.T) {
+	t.Parallel()
+
 	e := setup(t)
 
 	e.write(t, form(1043), false)
@@ -524,6 +555,8 @@ func TestConfirmingIsOnceAndOnlyWhilePrinting(t *testing.T) {
 }
 
 func TestAVoidedCheckSaysSoInItsImageAndIsReprintedOnTheNextNumber(t *testing.T) {
+	t.Parallel()
+
 	e := setup(t)
 
 	nc := form(1043)
@@ -576,6 +609,8 @@ func TestAVoidedCheckSaysSoInItsImageAndIsReprintedOnTheNextNumber(t *testing.T)
 }
 
 func TestACheckThatNeverReachedThePrinterCanBeTakenBack(t *testing.T) {
+	t.Parallel()
+
 	e := setup(t)
 
 	e.write(t, form(1043), false)
@@ -604,6 +639,8 @@ type brokenFiles struct{ checkbus.Files }
 func (brokenFiles) Save(string, int, []byte, []byte) error { return errors.New("the disk is full") }
 
 func TestACheckWhoseFilesCantBeKeptIsNotLeftInTheRegister(t *testing.T) {
+	t.Parallel()
+
 	e := setup(t)
 
 	bus := checkbus.New(checkbus.Config{
@@ -623,6 +660,8 @@ func TestACheckWhoseFilesCantBeKeptIsNotLeftInTheRegister(t *testing.T) {
 }
 
 func TestANumberIsCorrectedToTheOneOnThePaper(t *testing.T) {
+	t.Parallel()
+
 	e := setup(t)
 
 	e.write(t, form(1043), false)
@@ -685,6 +724,8 @@ func TestANumberIsCorrectedToTheOneOnThePaper(t *testing.T) {
 }
 
 func TestTheLatestChecksAndTheirImages(t *testing.T) {
+	t.Parallel()
+
 	e := setup(t)
 
 	e.write(t, form(1), true)
@@ -714,6 +755,8 @@ func TestTheLatestChecksAndTheirImages(t *testing.T) {
 }
 
 func TestTheUnsentQueue(t *testing.T) {
+	t.Parallel()
+
 	e := setup(t)
 
 	e.write(t, form(1), true)  // printed, never sent: waits
@@ -747,6 +790,8 @@ func TestTheUnsentQueue(t *testing.T) {
 }
 
 func TestTheRegisterKeepsWhatWasWritten(t *testing.T) {
+	t.Parallel()
+
 	e := setup(t)
 
 	nc := form(1043)
@@ -783,6 +828,8 @@ func TestTheRegisterKeepsWhatWasWritten(t *testing.T) {
 }
 
 func TestAnAccountKeyNamesAFolder(t *testing.T) {
+	t.Parallel()
+
 	for key, ok := range map[string]bool{
 		"checking-a": true, "a": true, "2nd-account": true,
 		"": false, "Checking": false, "../x": false, "a/b": false, "-a": false, "a b": false, "con.": false,

@@ -1152,7 +1152,8 @@ func TestAnEnvelopeAfterACheck(t *testing.T) {
 	page := f.get(t, step)
 	for _, want := range []string{
 		"Envelope for Payee A Plumbing?",
-		`<textarea id="address" name="address" rows="5" required>Payee A Plumbing</textarea>`,
+		`<input type="text" id="name" name="name" value="Payee A Plumbing" required autocomplete="off">`,
+		`<textarea id="address" name="address" rows="4"></textarea>`,
 		"The checks are out of tray-1, and one envelope is in",
 		"tray-1: face up, the stamp end in first.",
 		`src="/envelope.png?account=checking-a&amp;address=Payee&#43;A&#43;Plumbing"`,
@@ -1167,10 +1168,11 @@ func TestAnEnvelopeAfterACheck(t *testing.T) {
 		t.Error("an account with no return address offers to print one")
 	}
 
-	address := "Payee A Plumbing\nAttn: Accounts\n100 Main St\nTown, ST 00000"
+	address := "Attn: Accounts\n100 Main St\nTown, ST 00000"
+	name := "Payee A Plumbing"
 
 	// Not before the checks are out of the tray.
-	w = f.post(t, "/checks/checking-a/1043/envelope?sent=unlinked", url.Values{"address": {address}})
+	w = f.post(t, "/checks/checking-a/1043/envelope?sent=unlinked", url.Values{"name": {name}, "address": {address}})
 	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "Take the checks out of tray-1 and put in one envelope") {
 		t.Fatalf("an envelope with the checks still in the tray: %d\n%s", w.Code, w.Body)
 	}
@@ -1180,13 +1182,13 @@ func TestAnEnvelopeAfterACheck(t *testing.T) {
 	}
 
 	// Nor an address that doesn't fit, which is said beside it.
-	six := url.Values{"address": {address + "\nLine 5\nLine 6"}, "tray": {"1"}}
+	six := url.Values{"name": {name}, "address": {address + "\nLine 4\nLine 5"}, "tray": {"1"}}
 	if w := f.post(t, "/checks/checking-a/1043/envelope", six); w.Code != http.StatusUnprocessableEntity ||
-		!strings.Contains(w.Body.String(), "The address has more lines than an envelope takes: at most 5.") {
+		!strings.Contains(w.Body.String(), "The address has more lines than an envelope takes: at most 4 below the name.") {
 		t.Errorf("six lines: %d\n%s", w.Code, w.Body)
 	}
 
-	w = f.post(t, "/checks/checking-a/1043/envelope?sent=unlinked", url.Values{"address": {address}, "tray": {"1"}})
+	w = f.post(t, "/checks/checking-a/1043/envelope?sent=unlinked", url.Values{"name": {name}, "address": {address}, "tray": {"1"}})
 	if w.Code != http.StatusSeeOther || !strings.HasPrefix(w.Header().Get("Location"), "/checks/checking-a/1043/envelope?") {
 		t.Fatalf("printing the envelope: %d %q\n%s", w.Code, w.Header().Get("Location"), w.Body)
 	}
@@ -1231,7 +1233,7 @@ func TestAnEnvelopeAfterACheck(t *testing.T) {
 	}
 
 	// The address is kept for the payee, however typed, and said to be.
-	if page := f.get(t, "/checks/checking-a/1043/envelope"); !strings.Contains(page, ">"+address+"</textarea>") || !strings.Contains(page, "The address last printed for Payee A Plumbing.") {
+	if page := f.get(t, "/checks/checking-a/1043/envelope"); !strings.Contains(page, ">"+address+"</textarea>") || !strings.Contains(page, "The address last printed to Payee A Plumbing.") {
 		t.Errorf("the address isn't offered again:\n%s", page)
 	}
 
@@ -1242,6 +1244,10 @@ func TestAnEnvelopeAfterACheck(t *testing.T) {
 	// The preview: a picture, or why not.
 	if w := f.do(req{method: "GET", path: "/envelope.png?account=checking-a&address=Payee+A", session: true}); w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/png" {
 		t.Errorf("the envelope's preview: %d %s", w.Code, w.Header().Get("Content-Type"))
+	}
+
+	if w := f.do(req{method: "GET", path: "/envelope.png?account=checking-a&address=", session: true}); w.Code != http.StatusOK {
+		t.Errorf("a blank envelope, as Print an envelope opens: %d %s", w.Code, w.Body)
 	}
 
 	if w := f.do(req{method: "GET", path: "/envelope.png?account=checking-a&address=Payee+A&return=1", session: true}); w.Code != http.StatusUnprocessableEntity ||
@@ -1261,5 +1267,90 @@ func TestAnEnvelopeAfterACheck(t *testing.T) {
 
 	if w := f.do(req{method: "GET", path: "/checks/checking-a/1043/envelope", session: true}); w.Code != http.StatusConflict {
 		t.Errorf("a void check's envelope: %d", w.Code)
+	}
+}
+
+// An envelope without a check (docs/06, "An envelope without a check"):
+// from the menu, to anyone; refused without the tray box; printed as an
+// envelope named "Envelope"; its address kept under its name, and brought
+// back for that name next time.
+func TestAnEnvelopeWithoutACheck(t *testing.T) {
+	t.Parallel()
+
+	f := setup(t)
+	f.account(t)
+
+	if page := f.get(t, "/"); !strings.Contains(page, `<a href="/envelope">Print an envelope</a>`) {
+		t.Error("the menu has no Print an envelope")
+	}
+
+	page := f.get(t, "/envelope")
+	for _, want := range []string{
+		"<h1>Print an envelope</h1>",
+		`<input type="hidden" name="account" value="checking-a">`,
+		`list="payees"`,
+		"The checks are out of tray-1, and one envelope is in",
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the page lacks %q", want)
+		}
+	}
+
+	letter := url.Values{"account": {"checking-a"}, "name": {"Donor C"}, "address": {"12 Elm St\nTown, ST 00000"}}
+
+	if w := f.post(t, "/envelope", letter); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "Take the checks out of tray-1") {
+		t.Fatalf("without the tray box: %d\n%s", w.Code, w.Body)
+	}
+
+	if w := f.post(t, "/envelope", url.Values{"account": {"checking-a"}, "tray": {"1"}}); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "Say who the envelope is to.") {
+		t.Errorf("no name: %d\n%s", w.Code, w.Body)
+	}
+
+	if n := len(f.printer.Printed()); n != 0 {
+		t.Fatalf("%d jobs printed before the envelope was asked for properly", n)
+	}
+
+	letter.Set("tray", "1")
+	w := f.post(t, "/envelope", letter)
+	if w.Code != http.StatusSeeOther || !strings.HasPrefix(w.Header().Get("Location"), "/envelope?") {
+		t.Fatalf("printing: %d %q\n%s", w.Code, w.Header().Get("Location"), w.Body)
+	}
+
+	jobs := f.printer.Printed()
+	if len(jobs) != 1 {
+		t.Fatalf("%d jobs", len(jobs))
+	}
+
+	if got := jobs[0].Operation["job-name"]; len(got) != 1 || got[0] != "Envelope" {
+		t.Errorf("the job is named %q", got)
+	}
+
+	if got := jobs[0].Job["media-col/media-type"]; len(got) != 1 || got[0] != "envelope" {
+		t.Errorf("the job's media type is %q", got)
+	}
+
+	page = f.get(t, w.Header().Get("Location"))
+	for _, want := range []string{"Put the checks back in tray-1.", `id="another"`, `value="Donor C"`, ">12 Elm St\nTown, ST 00000</textarea>"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("after printing, the page lacks %q:\n%s", want, page)
+		}
+	}
+
+	// Kept under the name, however it is typed next time.
+	if body := f.get(t, "/write/address?payee=donor+c"); body != `{"kept":true,"name":"Donor C","address":["12 Elm St","Town, ST 00000"]}`+"\n" {
+		t.Errorf("the kept address: %s", body)
+	}
+
+	if body := f.get(t, "/write/address?payee=Nobody"); body != `{"kept":false,"name":"","address":[]}`+"\n" {
+		t.Errorf("a name with no address: %s", body)
+	}
+
+	if page := f.get(t, "/envelope?payee=DONOR+C"); !strings.Contains(page, `value="Donor C"`) || !strings.Contains(page, "The address last printed to Donor C.") {
+		t.Errorf("from a payee, the address isn't brought:\n%s", page)
+	}
+
+	// Its job is followed at its own address.
+	if body := f.get(t, "/envelope/job?printer=Office&job=1"); !strings.Contains(body, `"state":"completed"`) {
+		t.Errorf("the job: %s", body)
 	}
 }

@@ -129,6 +129,10 @@ projects ([`CLAUDE.md`](../CLAUDE.md), `.claude/skills/writing-go-web`):
   paid before, one of Reconcile's payees, or new ([06](06-writing-a-check.md),
   "Payees").
 
+**Print an envelope** — an envelope with no check behind it, to a payee or
+anyone: the envelope step's page, with the name chosen here
+([06](06-writing-a-check.md), "An envelope without a check").
+
 **Checks** — the register: recent checks, with filters for outstanding,
 void and not yet sent. Void a check from here; send what is waiting; print a
 printed check's envelope again.

@@ -87,7 +87,8 @@ completion, with a line saying whether a payee is known; the image sent to
 Reconcile, or saved and sent later; signing in through Reconcile;
 installing from one file, and updating itself; a #10 envelope for a check,
 offered after it prints, with the payee's address kept on this computer
-(added 2026-12-01).
+(added 2026-12-01), and one on its own, to anyone, from the menu (added
+2026-12-02).
 
 **Out** (see [11](11-later.md)): blank stock and MICR printing; printed
 signatures; a mailing address for window envelopes; a Positive Pay file for

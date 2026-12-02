@@ -125,10 +125,9 @@ test("a check is written, printed and confirmed, with the script in the page", {
   // Yes offers the envelope: its picture follows the address as it is
   // typed, and it prints, as an envelope, once the tray box is ticked.
   stage("the envelope");
-  await page.waitFor(`document.getElementById("address").value === "Payee A Plumbing"`);
+  await page.waitFor(`document.getElementById("name").value === "Payee A Plumbing"`);
   await page.waitFor(`document.querySelector("#tray-picture svg")`);
-  await page.evaluate(`document.getElementById("address").value = ""`);
-  await fill("address", "Payee A Plumbing\nAttn: Accounts\n100 Main St\nTown, ST 00000");
+  await fill("address", "Attn: Accounts\n100 Main St\nTown, ST 00000");
   await page.waitFor(`document.getElementById("envelope-preview").src.startsWith("blob:") && !document.getElementById("envelope-preview").classList.contains("stale")`);
 
   await shot("envelope.png");
@@ -149,6 +148,33 @@ test("a check is written, printed and confirmed, with the script in the page", {
   await page.click("#next");
   await page.waitFor(`document.getElementById("envelope-last")?.textContent.includes("Are the checks back in tray-1?")`);
   assert.equal(await page.evaluate(`document.getElementById("number").value`), "1044");
+
+  // An envelope without a check, from the menu: the payee chosen by name
+  // brings the address kept a moment ago.
+  stage("an envelope on its own");
+  await page.evaluate(`location.assign(document.querySelector('a[href="/envelope"]').href)`);
+  await page.waitFor(`location.pathname === "/envelope" && document.getElementById("name")`);
+  await fill("name", "payee a plumbing");
+  await page.waitFor(`document.getElementById("payee-known").textContent.includes("Address kept for envelopes.")`);
+  await page.evaluate(`document.getElementById("address").focus()`); // leaving the name is its change
+  await page.waitFor(`document.getElementById("address").value === "Attn: Accounts\\n100 Main St\\nTown, ST 00000"`);
+  await page.waitFor(`document.getElementById("name").value === "Payee A Plumbing"`); // as last printed
+  await page.waitFor(`document.getElementById("envelope-preview").src.startsWith("blob:") && !document.getElementById("envelope-preview").classList.contains("stale")`);
+  await shot("envelope-alone.png");
+
+  await page.click("input[name=tray]");
+  await page.click("#print-envelope");
+  await page.waitFor(`document.getElementById("another")`);
+
+  const three = readdirSync(server.printer).filter((f) => f.endsWith(".json")).sort();
+  assert.equal(three.length, 3, `the printer has ${three}`);
+  const alone = JSON.parse(readFileSync(join(server.printer, three[2]), "utf8"));
+  assert.equal(alone.Name, "Envelope");
+  assert.equal(alone.Type, "envelope");
+
+  // Back to the form, which asks about the tray after an envelope.
+  await page.evaluate(`location.assign(document.querySelector("a.button.quiet").href)`);
+  await page.waitFor(`document.getElementById("payee") && document.getElementById("envelope-last")`);
 
   // The same payee again: as it is typed, the line says it was paid
   // before; left, its last check is offered.

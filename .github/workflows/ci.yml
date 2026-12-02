@@ -12,10 +12,26 @@
 # both together (.github/dependabot.yml). The SHAs are the ones stewards uses.
 name: CI
 
+# A change only to the docs or to the instructions for agents runs nothing
+# here: no Go, no page and no script changed, so every job would test the
+# same program as main's last run. The list is release.yml's, so what skips
+# the checks is exactly what releases nothing. A pull request that touches
+# anything else as well runs everything, since the filter looks at the whole
+# diff. No check is required by main's protection, so a skipped run leaves
+# nothing pending; if one ever is, this filter must become a job that
+# reports success instead, or docs-only pull requests can't merge.
 on:
   pull_request:
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - '.claude/**'
   push:
     branches: [main]
+    paths-ignore:
+      - 'docs/**'
+      - '**.md'
+      - '.claude/**'
 
   # For go-version.yml: a pull request opened with the repository's own token
   # starts no workflow, so that workflow starts this one on its branch.

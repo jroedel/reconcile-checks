@@ -225,15 +225,14 @@ what was predicted from the check, whose first edge in becomes the page's
 address upside down. Don't infer one tray's mapping from another medium's;
 test it.
 
+A second test envelope, drawn with that mapping, came out with the address
+the right way up in the lower middle, above the barcode strip (2026-12-02).
+
 ## Open questions
 
-Both are a person's test, with **plain paper and a plain envelope, never
-check stock**.
+A person's test, with **plain paper, never check stock**.
 
-1. **The address where the layout puts it**: a second test envelope, drawn
-   with the mapping above, should show the address the right way up in
-   the lower middle. Until it has, the mapping is one observation.
-2. **Does the M612 stop and ask for an envelope** when tray 1 is set to
+1. **Does the M612 stop and ask for an envelope** when tray 1 is set to
    Preprinted and Letter on its panel and an envelope job arrives? With
    **plain paper in tray 1**, send the envelope job. If it stops and asks,
    it is a second guard against an address printed across a check; if it

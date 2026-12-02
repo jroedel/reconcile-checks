@@ -197,6 +197,12 @@ corner as it is read:
 | The address | Its left edge about 4 in (102 mm) from the left; its lines between 2¾ in and ⅝ in above the bottom edge, and at least ½ in from the right | Up to five lines, left-aligned, 12 pt, shrinking to no less than 10 pt before a line is refused with how many characters fit |
 | The return address, only when asked for | About 10 mm in from the top and the left | The account's return address: the first line in small capitals, the rest as written, 10 pt |
 
+Tried on a real envelope on 2026-12-02 ([05](05-printing.md), "The envelope
+job"): the address's left edge 102 mm from the envelope's left, its first
+baseline 58 mm from the top, lines 6 mm apart at 12 pt. It came out where
+the table says, clear of the printed return address and the barcode strip;
+the layout starts from those numbers.
+
 The address block sits in the post office's **read area** (the band from ⅝
 in to 2¾ in above the bottom, ½ in in from each side), where its machines
 look for an address. The strip along the bottom, ⅝ in high, is left clear

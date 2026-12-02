@@ -208,17 +208,31 @@ first, with the same 4.23 mm margins. It has no envelope feeder. So every
 envelope displaces the checks from tray 1 for one job, which is why the page
 asks for that before and after ([06](06-writing-a-check.md)).
 
+**Which way it goes in**, found on 2026-12-01 by a person printing a test
+envelope (job sent with exactly the options above; `Validate-Job` and
+`Print-Job` both `successful-ok`):
+
+| Printer | Tray | Envelope feed |
+|---|---|---|
+| HP LaserJet M612 | `tray-1`, multipurpose | **Face up, the stamp end in first**, the return-address end in last, the envelope's top edge on the left as you face the printer |
+
+Fed that way, the PDF page is drawn **as fed, tall** (104.77 × 241.3 mm,
+the size the printer lists): **the page's top is the envelope's stamp end**
+and **the page's left is the envelope's top edge**, so the address is
+written up the page, turned a quarter to the left. This is the opposite of
+what was predicted from the check, whose first edge in becomes the page's
+*bottom* ("Which way up", above): the first test envelope came out with its
+address upside down. Don't infer one tray's mapping from another medium's;
+test it.
+
 ## Open questions
 
 Both are a person's test, with **plain paper and a plain envelope, never
 check stock**.
 
-1. **Which way the envelope goes in tray 1**: face up or down, flap where,
-   and which short edge first. Settled as the check's feed was, with an
-   envelope marked "top, this side up", printing a test envelope. It also
-   settles whether the PDF's page is drawn as the envelope is read (wide)
-   or as it is fed (tall) for the address to come out the right way up;
-   which one goes in the envelope layout.
+1. **The address where the layout puts it**: a second test envelope, drawn
+   with the mapping above, should show the address the right way up in
+   the lower middle. Until it has, the mapping is one observation.
 2. **Does the M612 stop and ask for an envelope** when tray 1 is set to
    Preprinted and Letter on its panel and an envelope job arrives? With
    **plain paper in tray 1**, send the envelope job. If it stops and asks,

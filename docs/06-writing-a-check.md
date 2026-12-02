@@ -210,8 +210,9 @@ size is added when another envelope is bought, not before.
 - **How to put it in**: a picture of tray 1 with an envelope in it: which
   side faces up, where the flap is, which edge goes in first. It is drawn
   for the printer's envelope feed ([05](05-printing.md), "The envelope
-  job"), one picture for each feed the setting offers. Until that feed has
-  been settled with a marked envelope, the step says it is unconfirmed.
+  job"), one picture for each feed the setting offers. A printer that
+  hasn't said is given the M612's, as it is given the M612's feed for
+  checks.
 
 **Tray 1 is the checks' tray**, and the printer has no envelope feeder. So
 the stop between the check and the envelope is when the checks come out and

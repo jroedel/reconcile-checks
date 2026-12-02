@@ -275,6 +275,21 @@ main:has(.write) { max-width: 72rem; }
 	border-radius: calc(var(--radius) / 2);
 }
 .preview img.stale { opacity: 0.5; }
+
+/* The envelope step: what will be printed, and how it goes into the tray,
+ * one above the other beside the form. The tray picture is drawn in the
+ * page's own colours; the envelope in it is paper, white in both schemes. */
+.envelope-pictures { display: grid; gap: var(--gap); }
+.tray { margin: 0; }
+.tray svg { display: block; max-width: 100%; height: auto; }
+.tray-printer { fill: var(--surface); stroke: var(--muted); stroke-width: 1.5; }
+.tray-label { fill: var(--muted); font: 600 13px system-ui, sans-serif; }
+.tray-tray { fill: none; stroke: var(--line); stroke-width: 2; stroke-dasharray: 6 4; }
+.tray-arrow { fill: var(--accent); }
+.tray-envelope { fill: #fff; stroke: var(--ink); stroke-width: 1.5; }
+.tray-stamp { fill: none; stroke: #8a8780; stroke-width: 1.2; stroke-dasharray: 3 2; }
+.tray-return { stroke: #8a8780; stroke-width: 2.5; }
+.tray-address { stroke: #1d1d1b; stroke-width: 3.5; }
 textarea { min-height: 4.5rem; resize: vertical; }
 [aria-invalid="true"] { border-color: var(--warn-line); outline: 2px solid var(--warn-line); }
 fieldset { border: 0; padding: 0; margin: 0 0 var(--gap); }

@@ -6,8 +6,9 @@
 // that works); that the preview, the amount in words and the Print button
 // follow the typing; that the line under Pay to says whether the payee is
 // known; that choosing a payee already paid offers its last
-// check; and that the whole of writing, printing and confirming works with
-// the script in the page. The printer is a folder (scripts/testserver.mjs).
+// check; that the envelope after it is drawn as it is typed and printed as
+// an envelope; and that the whole of writing, printing and confirming works
+// with the script in the page. The printer is a folder (scripts/testserver.mjs).
 //
 // Set SCREENSHOTS to a directory to keep pictures of the form.
 import { after, before, test } from "node:test";
@@ -118,13 +119,41 @@ test("a check is written, printed and confirmed, with the script in the page", {
 
   stage("saying yes");
   await page.click("form[action$='/printed'] button");
+  await page.waitFor(`location.pathname === "/checks/checking-a/1043/envelope"`);
   await page.waitFor(`document.body.textContent.includes("Check 1043 printed.")`);
+
+  // Yes offers the envelope: its picture follows the address as it is
+  // typed, and it prints, as an envelope, once the tray box is ticked.
+  stage("the envelope");
+  await page.waitFor(`document.getElementById("address").value === "Payee A Plumbing"`);
+  await page.waitFor(`document.querySelector("#tray-picture svg")`);
+  await page.evaluate(`document.getElementById("address").value = ""`);
+  await fill("address", "Payee A Plumbing\nAttn: Accounts\n100 Main St\nTown, ST 00000");
+  await page.waitFor(`document.getElementById("envelope-preview").src.startsWith("blob:") && !document.getElementById("envelope-preview").classList.contains("stale")`);
+
+  await shot("envelope.png");
+
+  await page.click("input[name=tray]");
+  await page.click("#print-envelope");
+  await page.waitFor(`document.body.textContent.includes("Put the checks back in tray-1.")`);
+
+  const all = readdirSync(server.printer).filter((f) => f.endsWith(".json")).sort();
+  assert.equal(all.length, 2, `the printer has ${all}`);
+  const envelope = JSON.parse(readFileSync(join(server.printer, all[1]), "utf8"));
+  assert.equal(envelope.Name, "Envelope for check 1043");
+  assert.equal(envelope.Media, "na_number-10_4.125x9.5in");
+  assert.equal(envelope.Type, "envelope");
+  assert.equal(envelope.Source, "tray-1");
+
+  // Next check asks whether the checks are back, on the next number.
+  await page.click("#next");
+  await page.waitFor(`document.getElementById("envelope-last")?.textContent.includes("Are the checks back in tray-1?")`);
   assert.equal(await page.evaluate(`document.getElementById("number").value`), "1044");
 
   // The same payee again: as it is typed, the line says it was paid
   // before; left, its last check is offered.
   await fill("payee", "Payee A Plumbing");
-  await page.waitFor(`/^Paid before: \\$1,234\\.50 on .*, check 1043\\.$/.test(document.getElementById("payee-known").textContent)`);
+  await page.waitFor(`/^Paid before: \\$1,234\\.50 on .*, check 1043\\. Address kept for envelopes\\.$/.test(document.getElementById("payee-known").textContent)`);
   await page.evaluate(`document.getElementById("amount").focus()`); // leaving the payee is its change
   await page.waitFor(`document.getElementById("memo").value === "Kitchen drain repair"`);
   assert.equal(await page.evaluate(`document.getElementById("amount").value`), "1,234.50");

@@ -41,6 +41,45 @@ type Printer struct {
 	MediaType string // the printer's media-type for check stock: stationery-preprinted
 	Feed      string // which way up, written once: "face up, stubs in first"
 	Offset    Offset // from the calibration page
+
+	// EnvelopeFeed is which way an envelope goes into the same tray, one of
+	// EnvelopeFeeds' keys (docs/05-printing.md, "The envelope job").
+	EnvelopeFeed string
+}
+
+// EnvelopeFeed is one way an envelope can go into a tray: the words shown
+// beside Print envelope, and how many quarter turns the envelope, drawn as
+// it is read, is given onto its paper for the address to come out the
+// right way up (render.Doc.Turn). The envelope step draws a picture of each
+// (docs/06, "The envelope").
+type EnvelopeFeed struct {
+	Key   string
+	Words string
+	Turn  int
+}
+
+// EnvelopeFeeds are the ways an envelope can go in, face up: a tray that
+// prints the side facing up, as a multipurpose tray does. The first was
+// found with two test envelopes on the M612's tray 1 on 2026-12-01 and -02;
+// the second is the same envelope end for end.
+var EnvelopeFeeds = []EnvelopeFeed{
+	{Key: "face-up-stamp-end-first", Words: "face up, the stamp end in first", Turn: 1},
+	{Key: "face-up-return-end-first", Words: "face up, the return-address end in first", Turn: 3},
+}
+
+// DefaultEnvelopeFeed is the M612's, given to a printer that hasn't said,
+// as DefaultFeed is for checks.
+const DefaultEnvelopeFeed = "face-up-stamp-end-first"
+
+// Envelope is the printer's envelope feed, as words and a turn.
+func (p Printer) Envelope() EnvelopeFeed {
+	for _, f := range EnvelopeFeeds {
+		if f.Key == p.EnvelopeFeed {
+			return f
+		}
+	}
+
+	return EnvelopeFeeds[0]
 }
 
 // The defaults for a printer's checks: the M612's multipurpose tray, and the
@@ -71,7 +110,18 @@ type Account struct {
 	// computer prints for"). Empty for an account not linked to Reconcile;
 	// checks are kept under Key either way.
 	ReconcileID string
+
+	// ReturnAddress is printed on an envelope when asked for, its lines
+	// as typed; and EnvelopeReturnAddress is whether that box starts
+	// ticked. Off by default: the envelopes in use have it printed
+	// (docs/06, "The envelope").
+	ReturnAddress         []string
+	EnvelopeReturnAddress bool
 }
+
+// Envelope is the one envelope there is, the #10 (docs/04, "The
+// envelope"). Another is a layout file and a choice, when one is bought.
+const Envelope = "number-10"
 
 // DefaultFeed is which way up the stock goes in, for a printer that hasn't
 // said: the answer a marked sheet gave on the M612's multipurpose tray
@@ -142,6 +192,10 @@ func withDefaults(p *Printer) {
 	p.Tray = cmp.Or(strings.TrimSpace(p.Tray), DefaultTray)
 	p.MediaType = cmp.Or(strings.TrimSpace(p.MediaType), DefaultMediaType)
 	p.Feed = cmp.Or(strings.TrimSpace(p.Feed), DefaultFeed)
+
+	if !slices.ContainsFunc(EnvelopeFeeds, func(f EnvelopeFeed) bool { return f.Key == p.EnvelopeFeed }) {
+		p.EnvelopeFeed = DefaultEnvelopeFeed
+	}
 }
 
 // Printer is one printer.
@@ -308,6 +362,21 @@ func (b *Business) SaveAccount(a Account, isNew bool) error {
 
 	if _, err := layoutbus.Load(a.Stock); err != nil {
 		return Invalid{Field: "stock", Sentence: "Choose the check stock."}
+	}
+
+	// The return address must fit the envelope it is printed on, said now
+	// rather than when an envelope is printed.
+	if len(a.ReturnAddress) > 0 {
+		e, err := layoutbus.LoadEnvelope(Envelope)
+		if err != nil {
+			return err
+		}
+
+		if _, err := e.Paper(nil, a.ReturnAddress); err != nil {
+			return Invalid{Field: "return_address", Sentence: err.Error()}
+		}
+	} else {
+		a.EnvelopeReturnAddress = false
 	}
 
 	b.mu.Lock()

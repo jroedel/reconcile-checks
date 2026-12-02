@@ -31,6 +31,9 @@ import (
 	"github.com/jroedel/reconcile-checks/business/domain/check/checkbus"
 	"github.com/jroedel/reconcile-checks/business/domain/check/stores/checkdb"
 	"github.com/jroedel/reconcile-checks/business/domain/check/stores/checkfiles"
+	"github.com/jroedel/reconcile-checks/business/domain/envelope/envelopebus"
+	"github.com/jroedel/reconcile-checks/business/domain/payee/payeebus"
+	"github.com/jroedel/reconcile-checks/business/domain/payee/stores/payeedb"
 	"github.com/jroedel/reconcile-checks/business/domain/print/printbus"
 	"github.com/jroedel/reconcile-checks/business/domain/settings/settingsbus"
 	"github.com/jroedel/reconcile-checks/business/domain/settings/stores/settingsfile"
@@ -211,13 +214,21 @@ func start(opt options, stdout, stderr io.Writer) (*relaunch, error) {
 		Log: log,
 	})
 
+	// The addresses for envelopes, in the same register, and the envelope
+	// a printed check is mailed in (docs/06, "The envelope").
+	payees := payeebus.New(payeedb.NewStore(db), nil)
+	printing := printbus.New(settings, client)
+	envelopes := envelopebus.New(envelopebus.Config{Checks: checks, Payees: payees, Settings: settings, Print: printing})
+
 	handler, err := muxer.New(muxer.Config{
 		Updates:    updates,
 		Context:    ctx,
 		Checks:     checks,
+		Payees:     payees,
+		Envelopes:  envelopes,
 		SignIn:     signedIn,
 		Settings:   settings,
-		Print:      printbus.New(settings, client),
+		Print:      printing,
 		Finder:     finder,
 		Log:        log,
 		Version:    version,
@@ -305,6 +316,7 @@ var schema = func() sqldb.Expected {
 	all := sqldb.Expected{}
 	maps.Copy(all, sqldb.Infrastructure)
 	maps.Copy(all, checkdb.Expected)
+	maps.Copy(all, payeedb.Expected)
 
 	return all
 }()
@@ -328,6 +340,11 @@ func openRegister(data string) (*sql.DB, error) {
 	}
 
 	if err := checkdb.Init(ctx, d); err != nil {
+		d.Close()
+		return nil, fmt.Errorf("opening the register: %w", err)
+	}
+
+	if err := payeedb.Init(ctx, d); err != nil {
 		d.Close()
 		return nil, fmt.Errorf("opening the register: %w", err)
 	}

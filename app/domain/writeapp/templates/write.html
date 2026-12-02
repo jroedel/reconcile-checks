@@ -78,6 +78,7 @@
 <button type="submit" id="print">{{.Summary}}</button>
 {{end}}
 {{with .Printer}}{{if .Name}}<p class="hint">On {{.Name}}, {{.Tray}}: {{.Feed}}.</p>{{end}}{{end}}
+{{if .EnvelopeLast}}<p class="notice" role="alert" id="envelope-last">An envelope was printed last. Are the checks back in {{with .Printer}}{{if .Tray}}{{.Tray}}{{else}}the tray{{end}}{{end}}?</p>{{end}}
 </form>
 
 <figure class="preview">

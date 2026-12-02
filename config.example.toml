@@ -45,6 +45,8 @@
 # tray       = "tray-1"                  # the tray checks go in (the default)
 # media_type = "stationery-preprinted"   # the printer's name for check stock (the default)
 # feed       = "face up, stubs in first"   # which way up, settled once with a marked sheet (the default)
+# envelope_feed = "face-up-stamp-end-first"   # how an envelope goes into the same tray (the default, the M612's);
+#                                              # or "face-up-return-end-first"
 # [printer.offset_mm]                    # from the calibration page: + is right and down, for every account's checks
 # x = 0.0
 # y = 0.0
@@ -57,3 +59,8 @@
 # printer    = "Office M612"             # a [[printer]]'s name: its tray, feed and offset are used
 # ceiling    = "10,000.00"               # above it, an amount is asked about again
 # reconcile_id = "…"                     # Reconcile's id for it, chosen in Settings once signed in
+# return_address = """
+# Organization A
+# 1 Example Rd.
+# Town, ST 00000"""                     # printed on an envelope when asked for, up to four lines
+# envelope_return_address = false        # whether the envelope step ticks it: off, the envelopes have it printed

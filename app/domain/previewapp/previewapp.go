@@ -1,7 +1,8 @@
 // Package previewapp draws the check as it will print, for the live preview
 // (docs/03-the-local-app.md, "The screens"): GET /preview.png with the check's
 // fields in the query, answered with a picture, or with the sentence saying
-// what doesn't fit.
+// what doesn't fit. GET /envelope.png does the same for the envelope a check
+// is mailed in (docs/06, "The envelope").
 //
 // The picture is drawn by the same code as the paper and the image sent to
 // Reconcile (business/domain/layout/layoutbus), so a payee that runs into the
@@ -17,6 +18,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/jroedel/reconcile-checks/business/domain/envelope/envelopebus"
 	"github.com/jroedel/reconcile-checks/business/domain/layout/layoutbus"
 	"github.com/jroedel/reconcile-checks/business/domain/settings/settingsbus"
 	"github.com/jroedel/reconcile-checks/business/types/money"
@@ -43,6 +45,10 @@ type Config struct {
 	Stock string
 
 	Accounts Accounts
+
+	// Envelopes draws the envelope a check is mailed in; nil answers its
+	// picture with 404.
+	Envelopes *envelopebus.Business
 }
 
 // App holds the handlers.
@@ -161,4 +167,49 @@ func refuse(w http.ResponseWriter, sentence string) {
 	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
 	w.WriteHeader(http.StatusUnprocessableEntity)
 	w.Write([]byte(sentence))
+}
+
+// envelopeDPI draws a #10 about as wide as the check's face.
+const envelopeDPI = 100
+
+// Envelope answers GET /envelope.png: the envelope as it will print, wide,
+// as it is read.
+//
+//	account   the account's key: its return address
+//	address   the address block, one line a line
+//	return    1 to print the account's return address
+func (a *App) Envelope(w http.ResponseWriter, r *http.Request) {
+	if a.cfg.Envelopes == nil {
+		http.NotFound(w, r)
+		return
+	}
+
+	q := r.URL.Query()
+
+	d, err := a.cfg.Envelopes.Preview(q.Get("account"), layoutbus.Lines(q.Get("address")), q.Get("return") == "1")
+	if err != nil {
+		if inv, ok := errors.AsType[envelopebus.Invalid](err); ok {
+			refuse(w, inv.Sentence)
+			return
+		}
+
+		http.Error(w, "The preview could not be drawn.", http.StatusInternalServerError)
+
+		return
+	}
+
+	img, err := render.PNG(d, envelopeDPI, d.Whole())
+	if err != nil {
+		http.Error(w, "The preview could not be drawn.", http.StatusInternalServerError)
+		return
+	}
+
+	var b bytes.Buffer
+	if err := png.Encode(&b, img); err != nil {
+		http.Error(w, "The preview could not be drawn.", http.StatusInternalServerError)
+		return
+	}
+
+	w.Header().Set("Content-Type", "image/png")
+	w.Write(b.Bytes())
 }

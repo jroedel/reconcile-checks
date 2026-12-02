@@ -284,7 +284,7 @@ func m612() goipp.Attributes {
 	a.Add(keywords("print-scaling-supported", "auto", "auto-fit", "fill", "fit", "none"))
 	a.Add(keywords("print-scaling-default", "auto"))
 	a.Add(keywords("media-source-supported", "auto", "tray-2", "tray-1"))
-	a.Add(keywords("media-supported", "na_letter_8.5x11in", "na_legal_8.5x14in", "iso_a4_210x297mm"))
+	a.Add(keywords("media-supported", "na_letter_8.5x11in", "na_legal_8.5x14in", "iso_a4_210x297mm", "na_number-10_4.125x9.5in"))
 	a.Add(keywords("media-default", "na_letter_8.5x11in"))
 	a.Add(keywords("job-creation-attributes-supported", "copies", "finishings", "sides", "orientation-requested",
 		"media", "print-quality", "printer-resolution", "output-bin", "media-col", "output-mode",

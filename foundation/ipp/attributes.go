@@ -222,5 +222,10 @@ func MediaSize(name string) (x, y int, err error) {
 		return 0, 0, bad
 	}
 
-	return int(fw*perUnit + 0.5), int(fh*perUnit + 0.5), nil
+	// Truncated, not rounded, as CUPS converts a PWG name: a #10 envelope,
+	// 4.125 in, is 10477.5 hundredths, and the M612 lists it as 10477
+	// (asked 2026-12-01). A job asking for 10478, with fidelity set, asks
+	// for a size the printer doesn't list. The 1e-6 keeps a size that is
+	// exact in decimal from losing a hundredth to binary floating point.
+	return int(fw*perUnit + 1e-6), int(fh*perUnit + 1e-6), nil
 }

@@ -87,6 +87,12 @@ func (a *App) Payees(w http.ResponseWriter, r *http.Request) {
 		names = []string{}
 	}
 
+	// The envelope page completes from the names with an address kept too:
+	// a donor written to is as good as a payee there, if not on a check.
+	if q.Get("addresses") == "1" && a.cfg.Payees != nil {
+		names = withKept(r.Context(), a.cfg.Payees, names, q.Get("q"), 20)
+	}
+
 	reply(w, map[string][]string{"payees": names})
 }
 

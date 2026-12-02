@@ -89,3 +89,48 @@ ON CONFLICT (key) DO UPDATE SET payee = excluded.payee, address = excluded.addre
 
 	return nil
 }
+
+// List is the addresses whose payee or lines contain q, ignoring case, the
+// most recently kept first, at most n. % and _ are letters in a name here,
+// not wildcards.
+func (s *Store) List(ctx context.Context, q string, n int) ([]payeebus.Address, error) {
+	like := "%" + strings.NewReplacer(`\`, `\\`, "%", `\%`, "_", `\_`).Replace(strings.ToLower(q)) + "%"
+
+	rows, err := s.db.QueryContext(ctx, `
+SELECT payee, address, updated_at FROM payee_addresses
+WHERE key LIKE ? ESCAPE '\' OR lower(address) LIKE ? ESCAPE '\'
+ORDER BY updated_at DESC, key
+LIMIT ?`, like, like, n)
+	if err != nil {
+		return nil, fmt.Errorf("listing the payees' addresses: %w", err)
+	}
+	defer rows.Close()
+
+	var out []payeebus.Address
+	for rows.Next() {
+		var (
+			a       payeebus.Address
+			address string
+			updated int64
+		)
+
+		if err := rows.Scan(&a.Payee, &address, &updated); err != nil {
+			return nil, fmt.Errorf("listing the payees' addresses: %w", err)
+		}
+
+		a.Lines = strings.Split(address, "\n")
+		a.UpdatedAt = time.UnixMilli(updated)
+		out = append(out, a)
+	}
+
+	return out, rows.Err()
+}
+
+// Forget removes the address kept under key, in one statement.
+func (s *Store) Forget(ctx context.Context, key string) error {
+	if _, err := s.db.ExecContext(ctx, `DELETE FROM payee_addresses WHERE key = ?`, key); err != nil {
+		return fmt.Errorf("forgetting a payee's address: %w", err)
+	}
+
+	return nil
+}

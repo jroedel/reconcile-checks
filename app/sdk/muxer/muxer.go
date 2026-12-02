@@ -45,6 +45,7 @@ import (
 
 	"github.com/jroedel/reconcile-checks/app/domain/checksapp"
 	"github.com/jroedel/reconcile-checks/app/domain/launchapp"
+	"github.com/jroedel/reconcile-checks/app/domain/payeesapp"
 	"github.com/jroedel/reconcile-checks/app/domain/previewapp"
 	"github.com/jroedel/reconcile-checks/app/domain/settingsapp"
 	"github.com/jroedel/reconcile-checks/app/domain/writeapp"
@@ -156,6 +157,13 @@ func New(cfg Config) (http.Handler, error) {
 		return nil, err
 	}
 
+	payees, err := payeesapp.New(payeesapp.Config{
+		Render: cfg.Render, Payees: cfg.Payees, Envelopes: cfg.Envelopes, Checks: cfg.Checks, Settings: cfg.Settings,
+	})
+	if err != nil {
+		return nil, err
+	}
+
 	preview, err := previewapp.New(previewapp.Config{Stock: cmp.Or(cfg.Stock, DefaultStock), Accounts: cfg.Settings, Envelopes: cfg.Envelopes})
 	if err != nil {
 		return nil, err
@@ -187,6 +195,10 @@ func New(cfg Config) (http.Handler, error) {
 	app.HandleFunc("POST /checks/{account}/{number}/void", checks.Void)
 	app.HandleFunc("POST /checks/{account}/{number}/renumber", checks.Renumber)
 	app.HandleFunc("POST /checks/send", checks.SendNow)
+	app.HandleFunc("GET /payees", payees.List)
+	app.HandleFunc("GET /payees/payee", payees.Payee)
+	app.HandleFunc("POST /payees/address", payees.Save)
+	app.HandleFunc("POST /payees/forget", payees.Forget)
 	app.HandleFunc("GET /settings", settings.Settings)
 	app.HandleFunc("GET /settings/printers/find", settings.Find)
 	app.HandleFunc("POST /settings/printers", settings.AddPrinter)

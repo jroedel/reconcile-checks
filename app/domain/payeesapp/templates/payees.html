@@ -1,0 +1,42 @@
+{{define "title"}}Payees · Reconcile Checks{{end}}
+{{define "content"}}
+{{with .Data}}
+<h1>Payees</h1>
+{{if .Error}}<p class="notice" role="alert">{{.Error}}</p>{{end}}
+<p>The payees paid from this computer, and everyone with an address kept for envelopes. A search also asks Reconcile.</p>
+<p><a class="button" href="/envelope">Print an envelope</a></p>
+
+<form method="get" action="/payees" class="field search" role="search">
+<label for="q">Search</label>
+<div class="search-row">
+<input type="search" id="q" name="q" value="{{.Q}}" autocomplete="off" placeholder="Part of a name or an address">
+<button type="submit" class="quiet">Search</button>
+</div>
+{{if gt (len .Accounts) 1}}
+<label for="account">In Reconcile's payees for</label>
+<select id="account" name="account">
+{{range .Accounts}}<option value="{{.Key}}"{{if eq .Key $.Data.Account.Key}} selected{{end}}>{{.Name}}</option>{{end}}
+</select>
+{{end}}
+{{if .Q}}<p class="hint"><a href="/payees">Show every payee</a></p>{{end}}
+</form>
+
+{{if .Payees}}
+<table class="register">
+<thead><tr><th>Payee</th><th>Last paid from here</th><th>Address for envelopes</th><th></th></tr></thead>
+<tbody>
+{{range .Payees}}<tr>
+<td>{{if .InReconcile}}{{.Name}}{{else}}<a href="{{.Page}}">{{.Name}}</a>{{end}}</td>
+<td>{{if .Last.Number}}<a href="/checks/{{.Last.Account}}/{{.Last.Number}}">{{.Last.Amount}}, {{.Last.WrittenOn.Format "Jan 2, 2006"}}, check {{.Last.Number}}</a>{{else if .InReconcile}}One of Reconcile's payees{{else}}Never{{end}}</td>
+<td>{{if .Address}}{{.Below}}{{else}}None kept{{end}}</td>
+<td><a href="{{.Envelope}}">Print envelope</a></td>
+</tr>
+{{end}}</tbody>
+</table>
+{{else if .Q}}
+<p>No payee here{{if .Account.ReconcileID}} or in Reconcile{{end}} matches “{{.Q}}”. <a href="/envelope">Print an envelope</a> to a new name, and its address is kept here.</p>
+{{else}}
+<p>No payees yet. They appear here once a check or an envelope is printed to them.</p>
+{{end}}
+{{end}}
+{{end}}

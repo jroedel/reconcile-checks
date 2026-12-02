@@ -137,7 +137,7 @@ func setup(t *testing.T) *fixture {
 	})
 
 	printing := printbus.New(settings, &ipp.Client{User: "reconcile-checks"})
-	payees := payeebus.New(payeedb.NewStore(db), nil)
+	payees := payeebus.New(payeebus.Config{Store: payeedb.NewStore(db), Checks: checks})
 
 	h, err := muxer.New(muxer.Config{
 		Log:      log,
@@ -1352,5 +1352,116 @@ func TestAnEnvelopeWithoutACheck(t *testing.T) {
 	// Its job is followed at its own address.
 	if body := f.get(t, "/envelope/job?printer=Office&job=1"); !strings.Contains(body, `"state":"completed"`) {
 		t.Errorf("the job: %s", body)
+	}
+}
+
+// The Payees screen (docs/03, "Payees"): the payees paid from here and the
+// names with an address kept, newest first; Reconcile's found by a search;
+// a payee's page with their checks, and their address saved or forgotten.
+func TestThePayeesScreen(t *testing.T) {
+	t.Parallel()
+
+	f := setup(t)
+	f.account(t)
+
+	if page := f.get(t, "/payees"); !strings.Contains(page, `<a href="/payees">Payees</a>`) || !strings.Contains(page, "No payees yet.") {
+		t.Errorf("an empty Payees screen:\n%s", page)
+	}
+
+	yes := check("1043")
+	yes["answered"] = []string{"new-payee=payee a plumbing"}
+	if w := f.post(t, "/checks", yes); w.Code != http.StatusSeeOther {
+		t.Fatalf("printing: %d\n%s", w.Code, w.Body)
+	}
+	f.post(t, "/checks/checking-a/1043/printed", url.Values{})
+
+	if w := f.post(t, "/envelope", url.Values{"account": {"checking-a"}, "name": {"Donor C"}, "address": {"12 Elm St\nTown, ST 00000"}, "tray": {"1"}}); w.Code != http.StatusSeeOther {
+		t.Fatalf("an envelope to a donor: %d\n%s", w.Code, w.Body)
+	}
+
+	page := f.get(t, "/payees")
+	donor, plumber := strings.Index(page, "Donor C"), strings.Index(page, "Payee A Plumbing")
+	if donor < 0 || plumber < 0 || donor > plumber {
+		t.Errorf("not both, newest first:\n%s", page)
+	}
+
+	for _, want := range []string{
+		"12 Elm St, Town, ST 00000",
+		`<a href="/checks/checking-a/1043">$1,234.50, `,
+		`, check 1043</a>`,
+		"None kept",
+		`href="/envelope?account=checking-a&amp;payee=Donor&#43;C">Print envelope</a>`,
+		`href="/payees/payee?name=Payee&#43;A&#43;Plumbing"`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the list lacks %q", want)
+		}
+	}
+
+	// The envelope page completes from the donor too, the form doesn't.
+	if body := f.get(t, "/write/payees?account=checking-a&q=don&addresses=1"); !strings.Contains(body, `"Donor C"`) {
+		t.Errorf("the envelope's completion: %s", body)
+	}
+	if body := f.get(t, "/write/payees?account=checking-a&q=don"); strings.Contains(body, "Donor C") {
+		t.Errorf("Pay to completes a name never paid: %s", body)
+	}
+
+	// A payee's page: their checks, and an address saved without printing.
+	page = f.get(t, "/payees/payee?name=payee+a+plumbing")
+	if !strings.Contains(page, `<a href="/checks/checking-a/1043">1043</a>`) || strings.Contains(page, "Forget the address") {
+		t.Errorf("the payee's page:\n%s", page)
+	}
+
+	long := url.Values{"payee": {"Payee A Plumbing"}, "name": {strings.Repeat("Payee A Plumbing ", 8)}, "address": {"100 Main St"}}
+	if w := f.post(t, "/payees/address", long); w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "The name is too long to print") {
+		t.Errorf("a name too long for the envelope: %d\n%s", w.Code, w.Body)
+	}
+
+	w := f.post(t, "/payees/address", url.Values{"payee": {"Payee A Plumbing"}, "name": {"Payee A Plumbing"}, "address": {"Attn: Accounts\n100 Main St\nTown, ST 00000"}})
+	if w.Code != http.StatusSeeOther || w.Header().Get("Location") != "/payees/payee?done=saved&name=Payee+A+Plumbing" {
+		t.Fatalf("saving: %d %q\n%s", w.Code, w.Header().Get("Location"), w.Body)
+	}
+
+	page = f.get(t, w.Header().Get("Location"))
+	if !strings.Contains(page, "Address saved.") || !strings.Contains(page, ">Attn: Accounts\n100 Main St\nTown, ST 00000</textarea>") || !strings.Contains(page, "Forget the address") {
+		t.Errorf("after saving:\n%s", page)
+	}
+
+	if body := f.get(t, "/write/address?payee=payee+a+plumbing"); !strings.Contains(body, `"address":["Attn: Accounts","100 Main St","Town, ST 00000"]`) {
+		t.Errorf("the envelope doesn't get the saved address: %s", body)
+	}
+
+	// Forgotten: the donor, known only by the address, leaves the list;
+	// the plumber, paid from here, stays without one.
+	for _, name := range []string{"Donor C", "Payee A Plumbing"} {
+		if w := f.post(t, "/payees/forget", url.Values{"payee": {name}}); w.Code != http.StatusSeeOther {
+			t.Fatalf("forgetting %s: %d", name, w.Code)
+		}
+	}
+
+	page = f.get(t, "/payees")
+	if strings.Contains(page, "Donor C") || !strings.Contains(page, "Payee A Plumbing") || strings.Contains(page, "100 Main St") {
+		t.Errorf("after forgetting:\n%s", page)
+	}
+
+	// A search asks Reconcile too, on the linked account: its payees not
+	// known here are listed after, once each.
+	f.signIn(t)
+
+	a, _ := f.settings.Account("checking-a")
+	a.ReconcileID = "acc1"
+	if err := f.settings.SaveAccount(a, false); err != nil {
+		t.Fatal(err)
+	}
+
+	f.books.SetPayees("acc1", "Payee A Plumbing", "Payee R Roofing")
+
+	page = f.get(t, "/payees?q=payee")
+	if strings.Count(page, ">Payee A Plumbing</a>") != 1 || !strings.Contains(page, "<td>Payee R Roofing</td>") || !strings.Contains(page, "One of Reconcile's payees") {
+		t.Errorf("searching, with Reconcile:\n%s", page)
+	}
+
+	if page := f.get(t, "/payees?q=nobody"); !strings.Contains(page, "No payee here or in Reconcile matches") {
+		t.Errorf("a search that finds nobody:\n%s", page)
 	}
 }

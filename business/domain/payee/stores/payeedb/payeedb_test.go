@@ -33,7 +33,7 @@ func TestAnAddressIsKeptForAPayeeHoweverTyped(t *testing.T) {
 	}
 
 	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
-	b := payeebus.New(payeedb.NewStore(db), func() time.Time { return now })
+	b := payeebus.New(payeebus.Config{Store: payeedb.NewStore(db), Now: func() time.Time { return now }})
 
 	if _, ok, err := b.Address(t.Context(), "Payee A Plumbing"); ok || err != nil {
 		t.Fatalf("an empty register has an address (%v)", err)
@@ -74,5 +74,77 @@ func TestAnAddressIsKeptForAPayeeHoweverTyped(t *testing.T) {
 	}
 	if _, ok, _ := b.Address(t.Context(), "Payee B"); ok {
 		t.Error("an empty address was kept")
+	}
+}
+
+func TestAddressesAreListedNewestFirstAndForgotten(t *testing.T) {
+	t.Parallel()
+
+	db, err := sqldb.Open(filepath.Join(t.TempDir(), "register.db"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer db.Close()
+
+	if err := payeedb.Init(t.Context(), db); err != nil {
+		t.Fatal(err)
+	}
+
+	now := time.Date(2026, 12, 2, 10, 0, 0, 0, time.UTC)
+	b := payeebus.New(payeebus.Config{Store: payeedb.NewStore(db), Now: func() time.Time { return now }})
+
+	for _, a := range [][]string{
+		{"Payee A Plumbing", "100 Main St", "Town, ST 00000"},
+		{"Donor C", "12 Elm St", "Town, ST 00000"},
+		{"100% Payee_D", "1 Oak Ave", "City, ST 00000"},
+	} {
+		now = now.Add(time.Minute)
+		if err := b.Keep(t.Context(), a[0], a); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	store := payeedb.NewStore(db)
+	names := func(q string) []string {
+		t.Helper()
+
+		got, err := store.List(t.Context(), q, 10)
+		if err != nil {
+			t.Fatal(err)
+		}
+
+		var out []string
+		for _, a := range got {
+			out = append(out, a.Payee)
+		}
+
+		return out
+	}
+
+	if got := names(""); !slices.Equal(got, []string{"100% Payee_D", "Donor C", "Payee A Plumbing"}) {
+		t.Errorf("every address, newest first: %q", got)
+	}
+
+	// By name or by a line of the address, ignoring case; % and _ are
+	// letters, not wildcards.
+	if got := names("ELM"); !slices.Equal(got, []string{"Donor C"}) {
+		t.Errorf("by a line: %q", got)
+	}
+	if got := names("0%"); !slices.Equal(got, []string{"100% Payee_D"}) {
+		t.Errorf("%%: %q", got)
+	}
+	if got := names("e_d"); !slices.Equal(got, []string{"100% Payee_D"}) {
+		t.Errorf("_: %q", got)
+	}
+
+	if err := b.Forget(t.Context(), "donor  c"); err != nil {
+		t.Fatal(err)
+	}
+	if err := b.Forget(t.Context(), "Nobody"); err != nil {
+		t.Errorf("forgetting what isn't there: %v", err)
+	}
+
+	if got := names(""); !slices.Equal(got, []string{"100% Payee_D", "Payee A Plumbing"}) {
+		t.Errorf("after forgetting Donor C: %q", got)
 	}
 }

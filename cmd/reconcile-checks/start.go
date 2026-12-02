@@ -216,7 +216,7 @@ func start(opt options, stdout, stderr io.Writer) (*relaunch, error) {
 
 	// The addresses for envelopes, in the same register, and the envelope
 	// a printed check is mailed in (docs/06, "The envelope").
-	payees := payeebus.New(payeedb.NewStore(db), nil)
+	payees := payeebus.New(payeebus.Config{Store: payeedb.NewStore(db), Checks: checks})
 	printing := printbus.New(settings, client)
 	envelopes := envelopebus.New(envelopebus.Config{Checks: checks, Payees: payees, Settings: settings, Print: printing})
 

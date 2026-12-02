@@ -351,5 +351,35 @@ Saving is one statement (`INSERT … ON CONFLICT DO UPDATE`). **Kept across
 accounts**: a payee paid from two accounts has one address. **Kept on this
 computer only**: Reconcile keeps no addresses, so the other computer has
 its own, and nothing here is sent to Reconcile or drawn on a check's image.
-Editing or forgetting an address outside the envelope step is
-[later](11-later.md).
+An address is also saved or forgotten from the payee's page on **Payees**
+(below), without printing; a saved one is refused as an envelope would
+refuse it, so that what is kept is what will print.
+
+### The Payees screen
+
+**Payees**, in the menu (decided 2026-12-02), is everyone this computer
+knows by name, in one list, one row a payee however the name was typed:
+
+- **the payees paid from here**, from the register, each with its last
+  check;
+- **the names with an address kept**, a payee or not: a donor written to
+  with **Print an envelope** is on the list from then on, until the
+  address is forgotten;
+- **and, for a search, Reconcile's** on the account chosen (the one used
+  last by default), after the others and marked as Reconcile's. Reconcile
+  answers a search, never a whole list, and holds no addresses
+  ([09](09-reconcile-api.md)), so it adds names only.
+
+The newest first: a check printed or an address kept, whichever is later. A
+search matches part of a name or of an address. At most 200 rows; the
+search finds the rest.
+
+Each row has **Print envelope**, which opens **Print an envelope** filled in
+with the name and the kept address. The name opens the payee's page: the
+address to edit (**Save address**), **Forget the address**, and the last
+checks to them, each linked to its page. Forgetting an address changes
+nothing in the register: a payee paid from here stays on the list,
+without one.
+
+**Name** on **Print an envelope** completes from the names with an address
+kept as well as from the payees, so that a donor is found as a payee is.

@@ -137,6 +137,12 @@ anyone: the envelope step's page, with the name chosen here
 void and not yet sent. Void a check from here; send what is waiting; print a
 printed check's envelope again.
 
+**Payees** — everyone this computer knows by name: the payees paid from
+here, with their last check, and everyone with an address kept for
+envelopes; a search also asks Reconcile. Each has **Print envelope**, and a
+page where the address is saved or forgotten
+([06](06-writing-a-check.md), "The Payees screen").
+
 **Settings** — what this computer prints for, and how:
 
 - printers: found on the network, or an address typed in; what each says it

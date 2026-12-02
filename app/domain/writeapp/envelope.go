@@ -15,6 +15,7 @@ import (
 	"github.com/jroedel/reconcile-checks/business/domain/check/checkbus"
 	"github.com/jroedel/reconcile-checks/business/domain/envelope/envelopebus"
 	"github.com/jroedel/reconcile-checks/business/domain/layout/layoutbus"
+	"github.com/jroedel/reconcile-checks/business/domain/payee/payeebus"
 	"github.com/jroedel/reconcile-checks/business/domain/print/printbus"
 	"github.com/jroedel/reconcile-checks/business/domain/settings/settingsbus"
 )
@@ -252,6 +253,7 @@ func (a *App) envelope(w http.ResponseWriter, r *http.Request, status int, v env
 		s, _ := a.cfg.Settings.Settings()
 		v.Accounts = s.Accounts
 		v.Payees, _ = a.cfg.Checks.PayeesFor(ctx, acct, "", 200)
+		v.Payees = withKept(ctx, a.cfg.Payees, v.Payees, "", 200)
 		v.Known = a.known(ctx, acct, v.Name)
 	} else {
 		c := v.Draft.Check
@@ -334,4 +336,25 @@ func (a *App) noEnvelope(w http.ResponseWriter, r *http.Request, err error) {
 	default:
 		a.fail(w, r, err)
 	}
+}
+
+// withKept is names with the names that have an address kept added, once
+// each however they are typed, at most n.
+func withKept(ctx context.Context, payees *payeebus.Business, names []string, q string, n int) []string {
+	kept, err := payees.Named(ctx, q, n)
+	if err != nil {
+		return names
+	}
+
+	for _, k := range kept {
+		if len(names) >= n {
+			break
+		}
+
+		if !slices.ContainsFunc(names, func(x string) bool { return payeebus.Key(x) == payeebus.Key(k) }) {
+			names = append(names, k)
+		}
+	}
+
+	return names
 }

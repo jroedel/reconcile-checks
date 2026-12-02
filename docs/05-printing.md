@@ -228,14 +228,16 @@ test it.
 A second test envelope, drawn with that mapping, came out with the address
 the right way up in the lower middle, above the barcode strip (2026-12-02).
 
+**The M612 doesn't stop for an envelope.** With plain paper in tray 1, set as
+it is for checks, an envelope job (the options above, `Validate-Job` and
+`Print-Job` both `successful-ok`) printed on the paper, completed, and
+reported nothing (2026-12-02). Asking for `media-type=envelope` and the #10
+size with fidelity set is honoured in the request and not checked against
+what is in the tray. So **nothing in the printer keeps an envelope's address
+off a check**, and the reverse holds for a check job meeting an envelope.
+The only guard is the person, and the envelope step asks them in so many
+words before it prints ([06](06-writing-a-check.md), "The envelope").
+
 ## Open questions
 
-A person's test, with **plain paper, never check stock**.
-
-1. **Does the M612 stop and ask for an envelope** when tray 1 is set to
-   Preprinted and Letter on its panel and an envelope job arrives? With
-   **plain paper in tray 1**, send the envelope job. If it stops and asks,
-   it is a second guard against an address printed across a check; if it
-   prints on the paper, the page's instruction is the only guard, and this
-   section says so. Either way nothing on the panel should need changing;
-   if something does, it is written here.
+None yet.

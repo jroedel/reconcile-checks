@@ -215,9 +215,20 @@ size is added when another envelope is bought, not before.
 
 **Tray 1 is the checks' tray**, and the printer has no envelope feeder. So
 the stop between the check and the envelope is when the checks come out and
-one envelope goes in, and the page says so before **Print envelope** and
-again after it: *"Put the checks back in tray 1."* The checks' own
-instruction beside the next Print button is the last reminder.
+one envelope goes in. **The printer doesn't check what is in the tray**: it
+prints an envelope job on whatever is there, a check included
+([05](05-printing.md), "The envelope job"). So the person is the guard, and
+the page asks rather than tells:
+
+- **Print envelope** works only once a box is ticked: *"The checks are out
+  of tray 1, and one envelope is in."* It is unticked every time the step
+  is shown, including for **Print it again**, which needs a fresh envelope
+  in the tray too.
+- After the envelope prints: *"Put the checks back in tray 1."*
+- The next check's page, after an envelope, says the same above its Print
+  button: *"An envelope was printed last. Are the checks back in tray 1?"*,
+  beside the checks' own feed. A check printed on an envelope is a misprint
+  like a jam, voided and reprinted, but it costs a number.
 
 **Print envelope** keeps the address for the payee (below), then sends the
 job and follows it as a check's is, without the question: an envelope that

@@ -285,6 +285,14 @@ As in sion-backup, hand-rolled with `make` and `gh`, no GoReleaser:
 - `make cross`: the build for every target type-checks on each push.
 - `govulncheck`. `permissions: contents: read`, a concurrency group that
   cancels a stale run, `go-version-file: go.mod`.
+- **Side by side, and cached** (decided 2026-12-02). On Linux, four jobs
+  at once (lint and the vulnerability scan; the race tests; the pages, the
+  IPP interop and the browser tests; the builds) beside the self-update
+  end-to-end and Windows, so a pull request waits for the slowest job,
+  not the sum. Each job keeps its own Go build cache, written by main only
+  and read by every pull request; test results are never taken from it
+  (`-count=1`). The register's and the pages' tests run in parallel
+  within their packages, since each test has its own register and folders.
 - **Not on a pull request that changes only docs** (`docs/`, any `.md`,
   `.claude/`), the same paths that make no release (decided 2026-12-02).
   None of main's checks is required, so a skipped run blocks nothing.

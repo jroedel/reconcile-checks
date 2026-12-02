@@ -68,6 +68,8 @@ func (b *books) Payees(_ context.Context, account, q string) ([]string, error) {
 }
 
 func TestTheNumberProposedTakesTheOtherComputersChecks(t *testing.T) {
+	t.Parallel()
+
 	b := &books{highest: 1050, last: []int{1050, 1049, 1046}}
 	e := setupWith(t, b)
 
@@ -93,6 +95,8 @@ func TestTheNumberProposedTakesTheOtherComputersChecks(t *testing.T) {
 }
 
 func TestANumberReconcileHasIsRefusedBeforePrinting(t *testing.T) {
+	t.Parallel()
+
 	b := &books{numbers: map[int]checkbus.InBooks{
 		1043: {State: checkbus.BooksSent, Payee: "Payee B", Amount: 120_00, WrittenOn: today.AddDate(0, 0, -2)},
 		1044: {State: checkbus.BooksVoid, Payee: "Payee B", Amount: 120_00, WrittenOn: today},
@@ -138,6 +142,8 @@ func TestANumberReconcileHasIsRefusedBeforePrinting(t *testing.T) {
 }
 
 func TestOfflineANumberPrintsOnceTheWarningIsAnswered(t *testing.T) {
+	t.Parallel()
+
 	b := &books{err: errors.New("Reconcile can't be reached just now (it didn't answer in time)")}
 	e := setupWith(t, b)
 
@@ -165,6 +171,8 @@ func TestOfflineANumberPrintsOnceTheWarningIsAnswered(t *testing.T) {
 }
 
 func TestAPayeeReconcileKnowsIsNotNew(t *testing.T) {
+	t.Parallel()
+
 	b := &books{payees: []string{"Payee A Plumbing", "Payee C Hardware"}}
 	e := setupWith(t, b)
 
@@ -204,6 +212,8 @@ func TestAPayeeReconcileKnowsIsNotNew(t *testing.T) {
 }
 
 func TestReconcileIsNotWaitedOnForEver(t *testing.T) {
+	t.Parallel()
+
 	e := setupWith(t, hanging{})
 
 	start := time.Now()

@@ -10,6 +10,27 @@
 #
 # Actions are pinned by commit, with the version beside it; Dependabot moves
 # both together (.github/dependabot.yml). The SHAs are the ones stewards uses.
+#
+# The Linux checks are four jobs side by side rather than one in a row
+# (decided 2026-12-02): one job took three and a half minutes, nearly all of
+# it steps that need nothing from each other. A pull request now waits for
+# the slowest job, not the sum.
+#
+# The Go cache is each job's own, and only main writes it. setup-go's own
+# cache is keyed by go.sum alone and written once per key, so its build
+# cache was whatever the first run after a go.sum change happened to build,
+# and four jobs sharing that one key would each restore the other three's
+# leftovers: the race build, the Windows vet and the release builds all
+# compile different things. So each job restores the newest cache main
+# saved for that job (exact commit first, then same go.sum, then any), and
+# a push to main saves a fresh one. A pull request reads main's caches and
+# writes none, so a branch never fills the repository's cache with entries
+# nobody else can read.
+#
+# Test results are not taken from the cache (-count=1): a cached pass is
+# right only when a test reads nothing Go doesn't track, and some here
+# build a program from testdata or look for qpdf on the PATH. The compiled
+# packages are where the cache pays.
 name: CI
 
 # A change only to the docs or to the instructions for agents runs nothing
@@ -45,7 +66,7 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  linux:
+  lint:
     runs-on: ubuntu-latest
 
     steps:
@@ -56,7 +77,26 @@ jobs:
           # From go.mod, so the toolchain in CI is the one the module declares
           # and there is no second place to bump.
           go-version-file: go.mod
-          cache: true
+          cache: false
+
+      - &where
+        name: where Go keeps its caches
+        shell: bash
+        run: |
+          echo "GO_BUILD_CACHE=$(go env GOCACHE)" >> "$GITHUB_ENV"
+          echo "GO_MOD_CACHE=$(go env GOMODCACHE)" >> "$GITHUB_ENV"
+
+      - &restore
+        name: restore this job's Go cache, from main
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.GO_BUILD_CACHE }}
+            ${{ env.GO_MOD_CACHE }}
+          key: go-${{ runner.os }}-${{ github.job }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+          restore-keys: |
+            go-${{ runner.os }}-${{ github.job }}-${{ hashFiles('go.sum') }}-
+            go-${{ runner.os }}-${{ github.job }}-
 
       - name: lint (vet for Linux and Windows, gofmt)
         run: make lint
@@ -64,8 +104,55 @@ jobs:
       - name: go.mod and go.sum are tidy
         run: make tidy-check
 
+      - name: vulnerability scan
+        run: make vuln-check
+
+      - &save
+        name: save this job's Go cache, on main only
+        if: github.ref == 'refs/heads/main'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ${{ env.GO_BUILD_CACHE }}
+            ${{ env.GO_MOD_CACHE }}
+          key: go-${{ runner.os }}-${{ github.job }}-${{ hashFiles('go.sum') }}-${{ github.sha }}
+
+  test:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - *where
+      - *restore
+
       - name: unit tests, with the race detector
+        env:
+          GOFLAGS: -count=1
         run: make test-unit
+
+      - *save
+
+  # The pages and the printer's side: what needs a program other than Go
+  # (ippeveprinter, Node, Chrome).
+  pages:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - *where
+      - *restore
 
       - name: the IPP client against a real IPP implementation (ippeveprinter, on loopback)
         run: |
@@ -94,14 +181,29 @@ jobs:
         timeout-minutes: 10
         run: make test-browser
 
+      - *save
+
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+
+      - *where
+      - *restore
+
       - name: every target system builds
         run: make cross
 
-      - name: vulnerability scan
-        run: make vuln-check
-
       - name: the release binaries build
         run: make release-all VERSION=v0.0.0-ci && make checksums && ls -l dist
+
+      - *save
 
   # The program updating itself, end to end: real binaries built with a
   # throwaway key, against a fake GitHub on a Docker network with no way out
@@ -117,10 +219,15 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+
+      - *where
+      - *restore
 
       - name: self-update, end to end
         run: make selfupdate-e2e
+
+      - *save
 
   windows:
     runs-on: windows-latest
@@ -137,12 +244,17 @@ jobs:
       - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version-file: go.mod
-          cache: true
+          cache: false
+
+      - *where
+      - *restore
 
       - name: vet
         run: go vet ./...
 
       - name: unit tests, with the race detector
+        env:
+          GOFLAGS: -count=1
         run: GO=go scripts/go-test -race ./...
 
       - name: the GUI build, as released, starts and answers version
@@ -180,3 +292,5 @@ jobs:
           ./rc-install.exe uninstall
           [ ! -e "$exe" ] || { echo "uninstall left the program"; exit 1; }
           [ ! -e "$(cygpath -u "$lnk")" ] || { echo "uninstall left the shortcut"; exit 1; }
+
+      - *save

@@ -186,8 +186,7 @@ decided 2026-12-01.
 **One envelope: the #10**, 9½ × 4⅛ in, **241.3 × 104.8 mm**, the PWG size
 `na_number-10_4.125x9.5in`. The envelopes in use have the return address
 printed at the top left, in a Palatino-like face with the name in small
-capitals. Measured from photographs with a tape, which reads 9½ by about 4⅛;
-to be confirmed with a ruler on the envelope lying flat (open question 4).
+capitals. Measured with a tape, and confirmed by the person on 2026-12-01.
 
 **What is printed**, from a layout file like a stock's
 (`layouts/envelope-10.toml`), in millimetres from the envelope's top-left
@@ -242,6 +241,3 @@ pictures.
    frame from the left edge of the sheet.
 3. **One stock for all accounts**, or a different product for another
    account?
-4. **The envelope measured flat**, with a ruler: 241.3 × 104.8 mm (#10) is
-   assumed from photographs. A different size is a different PWG name, and
-   the printer must list it ([05](05-printing.md)).

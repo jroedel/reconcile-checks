@@ -176,13 +176,21 @@ func start(opt options, stdout, stderr io.Writer) (*relaunch, error) {
 	signedIn := signIn(cfg, log)
 	books := booksbus.New(booksbus.Config{SignIn: signedIn, Settings: settings})
 
+	checkFiles := checkfiles.New(filepath.Join(cfg.Data, "checks"))
+
 	checks := checkbus.New(checkbus.Config{
 		Store:    checkdb.NewStore(db),
-		Files:    checkfiles.New(filepath.Join(cfg.Data, "checks")),
+		Files:    checkFiles,
+		Drafts:   checkfiles.NewDrafts(filepath.Join(cfg.Data, "drafts"), checkFiles),
 		Accounts: settings.ForChecks(),
 		Books:    books,
 		Sender:   books,
 	})
+
+	// Files picked on a form that was never printed are not kept for ever.
+	if err := checks.SweepDrafts(); err != nil {
+		log.Warn("clearing old drafts of attachments", "err", err)
+	}
 
 	// What is waiting goes to Reconcile now, then every minute, and at
 	// once after a void (docs/07, "Sending it").

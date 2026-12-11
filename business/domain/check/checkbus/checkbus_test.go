@@ -37,6 +37,7 @@ type env struct {
 	bus   *checkbus.Business
 	store *checkdb.Store
 	files *checkfiles.Files
+	dir   string // the data folder: register.db, checks/, drafts/
 	exec  func(q string, args ...any)
 	now   *time.Time
 }
@@ -79,6 +80,7 @@ func setupWith(t *testing.T, books checkbus.Books, sender ...checkbus.Sender) *e
 	e := &env{
 		store: checkdb.NewStore(db),
 		files: checkfiles.New(filepath.Join(dir, "checks")),
+		dir:   dir,
 		now:   &now,
 		exec: func(q string, args ...any) {
 			t.Helper()
@@ -89,8 +91,9 @@ func setupWith(t *testing.T, books checkbus.Books, sender ...checkbus.Sender) *e
 	}
 
 	cfg := checkbus.Config{
-		Store: e.store,
-		Files: e.files,
+		Store:  e.store,
+		Files:  e.files,
+		Drafts: checkfiles.NewDrafts(filepath.Join(dir, "drafts"), e.files),
 		Accounts: accounts{
 			"checking-a": {Key: "checking-a", Last4: "1234", Stock: "walmart-voucher-top"},
 			"checking-b": {Key: "checking-b", Last4: "5678", Stock: "walmart-voucher-top", Ceiling: 500_00},
@@ -145,6 +148,12 @@ func (e *env) write(t *testing.T, nc checkbus.NewCheck, confirm bool) checkbus.C
 	*e.now = e.now.Add(time.Minute)
 
 	return c
+}
+
+// checkfilesDrafts is the drafts the env's bus keeps in, for a test that
+// builds a bus of its own.
+func checkfilesDrafts(e *env) checkbus.Drafts {
+	return checkfiles.NewDrafts(filepath.Join(e.dir, "drafts"), e.files)
 }
 
 func (e *env) file(account string, number int, ext string) string {

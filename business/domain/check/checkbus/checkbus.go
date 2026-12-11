@@ -223,6 +223,14 @@ type Storer interface {
 	// it has instead, if it refused.
 	MarkFailed(ctx context.Context, account string, number int, attempts int, next time.Time, refusal, conflict string) error
 
+	// AddFiles lists the files kept with a check, numbered from 1 in the
+	// order they are sent: all or none.
+	AddFiles(ctx context.Context, account string, number int, files []Attachment) error
+
+	// FilesOf is the files kept with a check, in order. None is an empty
+	// list, not an error.
+	FilesOf(ctx context.Context, account string, number int) ([]Attachment, error)
+
 	// Unsend forgets that a check was sent, for a void Reconcile has no
 	// check for. Never once its void is sent.
 	Unsend(ctx context.Context, account string, number int) error
@@ -230,6 +238,8 @@ type Storer interface {
 
 // Files keeps each check's PDF and PNG (stores/checkfiles): the only copy of
 // the PDF ever, and of the image until Reconcile has it (docs/02).
+// Remove and Rename take the check's attachments, the folder beside the PDF
+// and PNG, along with them.
 type Files interface {
 	Read(account string, number int, ext string) ([]byte, error)
 	Save(account string, number int, pdf, png []byte) error
@@ -257,6 +267,10 @@ type Config struct {
 	// Sender sends to it (send.go); nil keeps every check here.
 	Books  Books
 	Sender Sender
+
+	// Drafts is where picked attachments wait for Print (attachments.go);
+	// nil keeps none, and the form offers none.
+	Drafts Drafts
 }
 
 // Business is the register's rules.
@@ -266,6 +280,7 @@ type Business struct {
 	accounts Accounts
 	books    Books
 	sender   Sender
+	drafts   Drafts
 	now      func() time.Time
 
 	// sendMu makes sending one thing at a time: the queue at start, the
@@ -273,6 +288,10 @@ type Business struct {
 	// once. nudge asks Run to send now.
 	sendMu sync.Mutex
 	nudge  chan struct{}
+
+	// draftMu makes adding to and removing from a draft one at a time, so
+	// that two files picked at once cannot both be the tenth.
+	draftMu sync.Mutex
 }
 
 // New makes one.
@@ -283,7 +302,7 @@ func New(cfg Config) *Business {
 	}
 
 	return &Business{
-		store: cfg.Store, files: cfg.Files, accounts: cfg.Accounts, books: cfg.Books, sender: cfg.Sender, now: now,
+		store: cfg.Store, files: cfg.Files, accounts: cfg.Accounts, books: cfg.Books, sender: cfg.Sender, drafts: cfg.Drafts, now: now,
 		nudge: make(chan struct{}, 1),
 	}
 }
@@ -469,6 +488,10 @@ type NewCheck struct {
 	StubNote  string
 	ReprintOf int
 
+	// Draft is the id of the files picked for this check (attachments.go),
+	// or "" for none.
+	Draft string
+
 	// Answered is the questions the person has already said yes to.
 	Answered []Code
 }
@@ -492,6 +515,10 @@ func (b *Business) Write(ctx context.Context, nc NewCheck) (Check, []byte, error
 	c, err := b.validate(nc)
 	if err != nil {
 		return Check{}, nil, err
+	}
+
+	if nc.Draft != "" && !ValidDraft(nc.Draft) {
+		return Check{}, nil, invalidFile("These files belong to a form that is no longer open. Reload the page and add them again.")
 	}
 
 	// A number this register already has is refused here, before Reconcile
@@ -554,6 +581,18 @@ func (b *Business) Write(ctx context.Context, nc NewCheck) (Check, []byte, error
 		}
 
 		return Check{}, nil, fmt.Errorf("the check's files could not be kept, so it was not printed: %w", err)
+	}
+
+	// The attachments go with it, or the check is taken back whole: a check
+	// that printed without the invoice picked for it would be sent without.
+	if err := b.keepAttachments(ctx, c, nc.Draft); err != nil {
+		rerr := b.files.Remove(c.Account, c.Number)
+
+		if uerr := b.store.Unclaim(ctx, c.Account, c.Number); uerr != nil {
+			return Check{}, nil, fmt.Errorf("%w; and taking back check %d failed too: %w", err, c.Number, errors.Join(uerr, rerr))
+		}
+
+		return Check{}, nil, fmt.Errorf("%w, so the check was not printed", errors.Join(err, rerr))
 	}
 
 	return c, pdf, nil
@@ -621,7 +660,22 @@ func (b *Business) Reprint(ctx context.Context, account string, number int) (New
 		return NewCheck{}, err
 	}
 
+	// The files it was sent with are picked again for the new number, from
+	// a draft of their own: the voided check keeps its own.
+	var draft string
+
+	if have, err := b.store.FilesOf(ctx, account, number); err != nil {
+		return NewCheck{}, err
+	} else if len(have) > 0 && b.drafts != nil {
+		draft = NewDraft()
+
+		if err := b.drafts.Seed(draft, account, number, have); err != nil {
+			return NewCheck{}, fmt.Errorf("the check's attachments could not be carried over: %w", err)
+		}
+	}
+
 	return NewCheck{
+		Draft:     draft,
 		Account:   c.Account,
 		Number:    p.Next,
 		WrittenOn: c.WrittenOn,

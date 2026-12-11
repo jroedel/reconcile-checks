@@ -50,6 +50,7 @@ var Expected = sqldb.Expected{
 		"sent_at", "void_sent_at", "reconcile_id", "reconcile_url",
 		"send_attempts", "next_try", "refusal", "conflict",
 	},
+	"check_files": {"account", "number", "position", "name", "type", "sha256", "size", "sent_at"},
 }
 
 // Init creates the table. Idempotent, run at every startup.
@@ -95,6 +96,29 @@ CREATE TABLE IF NOT EXISTS checks (
 -- The form's defaults, the payees' completion and the queue all read the
 -- most recent first.
 CREATE INDEX IF NOT EXISTS checks_created ON checks (created_at);
+
+-- The files picked for a check (docs/06, "Attachments"): one row each, in the
+-- order they are sent. A table of its own and not columns, so that a register
+-- that already holds checks needs no ALTER: the table is simply there the
+-- next start. The files themselves are beside the check's PDF and PNG.
+--
+-- The key follows the check when its number is corrected, and the rows go
+-- when a check never printed is taken back, both by the key's own rules.
+-- sent_at is Reconcile having taken that file, NULL until it has.
+CREATE TABLE IF NOT EXISTS check_files (
+    account   TEXT    NOT NULL,
+    number    INTEGER NOT NULL,
+    position  INTEGER NOT NULL CHECK (position > 0),
+    name      TEXT    NOT NULL,
+    type      TEXT    NOT NULL,
+    sha256    TEXT    NOT NULL,
+    size      INTEGER NOT NULL CHECK (size > 0),
+    sent_at   INTEGER,
+
+    PRIMARY KEY (account, number, position),
+    FOREIGN KEY (account, number) REFERENCES checks (account, number)
+        ON UPDATE CASCADE ON DELETE CASCADE
+) STRICT;
 `
 
 	if _, err := db.ExecContext(ctx, schema); err != nil {
@@ -433,4 +457,60 @@ func nullInt(n int) any {
 	}
 
 	return n
+}
+
+// AddFiles lists a check's files, all or none.
+func (s *Store) AddFiles(ctx context.Context, account string, number int, files []checkbus.Attachment) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return fmt.Errorf("listing check %d's files: %w", number, err)
+	}
+	defer tx.Rollback()
+
+	for _, f := range files {
+		if _, err := tx.ExecContext(ctx, `
+INSERT INTO check_files (account, number, position, name, type, sha256, size)
+VALUES (?, ?, ?, ?, ?, ?, ?)`, account, number, f.Position, f.Name, f.Type, f.SHA256, f.Size); err != nil {
+			return fmt.Errorf("listing check %d's file %d: %w", number, f.Position, err)
+		}
+	}
+
+	if err := tx.Commit(); err != nil {
+		return fmt.Errorf("listing check %d's files: %w", number, err)
+	}
+
+	return nil
+}
+
+// FilesOf is a check's files in the order they are sent.
+func (s *Store) FilesOf(ctx context.Context, account string, number int) ([]checkbus.Attachment, error) {
+	rows, err := s.db.QueryContext(ctx, `
+SELECT position, name, type, sha256, size, sent_at FROM check_files
+WHERE account = ? AND number = ? ORDER BY position`, account, number)
+	if err != nil {
+		return nil, fmt.Errorf("reading check %d's files: %w", number, err)
+	}
+	defer rows.Close()
+
+	var out []checkbus.Attachment
+
+	for rows.Next() {
+		var (
+			f    checkbus.Attachment
+			sent sql.NullInt64
+		)
+
+		if err := rows.Scan(&f.Position, &f.Name, &f.Type, &f.SHA256, &f.Size, &sent); err != nil {
+			return nil, fmt.Errorf("reading a file of check %d: %w", number, err)
+		}
+
+		f.SentAt = moment(sent)
+		out = append(out, f)
+	}
+
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("reading check %d's files: %w", number, err)
+	}
+
+	return out, nil
 }

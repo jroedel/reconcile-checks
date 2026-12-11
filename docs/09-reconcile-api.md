@@ -130,6 +130,49 @@ voided checks when it looks for a repeat, so the same check sent after its
 void would be a new check outstanding. The queue only ever sends a check
 whose void has not been sent.
 
+## Attachments
+
+**Not in Reconcile yet, and no route is named here on purpose.** A check may
+carry up to 10 supporting files ([06](06-writing-a-check.md),
+"Attachments"), and Reconcile's send takes one image and has no way to add a
+file to a check that was sent. What the contract will be is Reconcile's to
+say; it is asked for in a pull request there, and this section is rewritten
+from its code when it is built, as the rest of this document was.
+
+What this program needs of it, and nothing more:
+
+1. **Add a file to a check already sent**, found by the account and the
+   check's number. The program sends the check first, as today, and each file
+   after it, one at a time, in order. Adding to the check, not sending the
+   check again, keeps the send as it is and keeps an older Reconcile working.
+2. **A file sent again is harmless.** The program sends again after any
+   answer it did not get, as it does the check. How Reconcile recognises the
+   same file (its bytes, say) is Reconcile's choice; the program can supply
+   what is asked, as it has the file.
+3. **Limits stated by Reconcile**: how many files a check may carry (the
+   program offers 10), how large each may be and of what types (the program
+   offers what the send takes: PNG, JPEG, WebP, HEIC and PDF, 20 MB). A
+   refusal says which limit, as a sentence, so the page can show it as
+   Reconcile wrote it.
+4. **The files are on the same receipt as the check's image**, after it.
+5. **The answers that differ from a send**: a number with no check (the send
+   never arrived), a check that is void, a role that may not add files, an
+   account gone from the key. Each is a code the program can act on, as the
+   send's are.
+
+What the program does, whatever the shape:
+
+| Answer | The program |
+|---|---|
+| Taken, or taken before | Marks that file sent; goes on to the next |
+| Refused for that file | Keeps it unsent with Reconcile's sentence; goes on to the next, and the check stays sent |
+| No check with the number | Sends the check, then the file again |
+| `401`, no answer, `5xx` | Keeps it to send, in order, with the wait the check has |
+
+**Reconcile cannot take files yet** is a state the program has: it keeps
+every file and says on the Checks screen that they wait for Reconcile,
+without trying again in a loop. The check itself is sent as ever.
+
 ## The stub note, and currency
 
 - **The stub note is not sent** ([07](07-the-image.md)): there is no field
@@ -159,3 +202,12 @@ what was built instead (2026-11-20):
 7. **Limits**: payee and memo at most 100 characters, the number at most 10
    digits, the image at most 20 MB. The form refuses more before printing
    ([06](06-writing-a-check.md)).
+
+## Open questions
+
+1. **The attachments' route and rules** are Reconcile's to decide
+   ("Attachments"); asked for in its own repository. Until it is built, no
+   shape is assumed here.
+2. **Files of a check voided before it was sent**
+   ([06](06-writing-a-check.md), "Open questions"), and so what Reconcile does
+   with a file for a void check.

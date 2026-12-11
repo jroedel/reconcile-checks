@@ -70,6 +70,29 @@ As built:
 The PDF and the PNG are kept locally after sending
 ([02](02-architecture.md)).
 
+## Attachments
+
+*Planned; not built. Reconcile cannot take them yet*
+([09](09-reconcile-api.md), "Attachments").
+
+The check's image says what was written; it does not say why. Up to 10
+images or PDFs picked on the form ([06](06-writing-a-check.md),
+"Attachments") go to Reconcile with the check, to document the transaction:
+the invoice the check pays sits on the same charge as the check.
+
+- They are **sent after the check**, in the order the person chose, each as it
+  is: the program does not redraw, resize or convert them.
+- In Reconcile they are **on the same receipt as the check's image**, after
+  it, so the person who sees the charge sees them all.
+- The check's own image is **unchanged**: nothing about the files is drawn on
+  it, and the golden image does not move.
+- A check voided after it was sent keeps the files it was sent with. What a
+  check voided before it was sent does with its files is an open question
+  ([06](06-writing-a-check.md), "Open questions").
+- They are kept on this computer beside the check's PDF and PNG
+  ([02](02-architecture.md), "Where files live") until Reconcile has taken
+  each; they are not deleted afterwards, as the PDF and the PNG are not.
+
 ## What the accountants see
 
 In Reconcile, once the statement is imported:

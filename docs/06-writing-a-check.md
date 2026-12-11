@@ -14,6 +14,7 @@ what happens after Print.
 | **Amount** | — | `1234.5`, `1,234.50` and `$1234.50` are all `$1,234.50`. More than two decimals, zero or negative is refused; over the account's ceiling ([04](04-stock-and-layout.md)) is asked about a second time, with the amount in words. Shown in words underneath as it is typed, so a slipped digit is read before it is printed |
 | **Memo** | The payee's last memo | Optional, but asked; the accountants need the *what for* ([07](07-the-image.md)) |
 | **Stub note** | The payee's last stub note | Optional. Printed on both stubs: the detail the memo is too short for ([04](04-stock-and-layout.md)) |
+| **Attachments** | None | Optional. Up to 10 images or PDFs that document the check, such as the invoice it pays; see "Attachments" |
 
 A payee or memo too long for its line is refused with how many characters fit
 ([04](04-stock-and-layout.md)); the live preview has already shown it running
@@ -133,6 +134,44 @@ Either of the first two adds *"Address kept for envelopes"* when the
 payee has one (below). The line is a hint, never a refusal; offline, or
 before signing in, Reconcile's list isn't asked, and a name only Reconcile
 knows shows as new, as the question on Print already treats it.
+
+## Attachments
+
+*Planned; not built.* The paper that justifies a check (the invoice, the
+quote, the receipt) is picked on this form and goes to Reconcile with the
+check, so that whoever looks at the charge later sees the check and why it
+was written ([07](07-the-image.md), "Attachments").
+
+- **Up to 10 files**, each an image (PNG, JPEG, WebP, HEIC) or a PDF, of at
+  most 20 MB. The type is judged by what is in the file, not by its name. An
+  eleventh, a file of another kind or one too large is refused on the spot,
+  in a sentence that says which and what to do.
+- **Under the memo**: *Add files*, then a list of what was chosen with each
+  name and size and a *Remove*, and a count, "3 of 10". The order of the
+  list is the order they are sent in.
+- **Kept as they are chosen.** Each file is uploaded to this computer's own
+  program when it is picked and kept in a draft, so a form that comes back
+  for a question or an error still has
+  them, which a file field cannot do by itself. The list is drawn from what
+  the program holds, not from what the browser remembers. **Print** sends
+  the form and the draft's name, never the files.
+- **Nothing is kept for a check that never prints.** A draft untouched for a
+  day is deleted. Leaving the page leaves nothing in the register, as
+  before.
+- **At Print** the draft's files are kept with the check, beside its PDF and
+  PNG, and are as much the register's as the image is. **Void and reprint**
+  carries them to the new number, so they are not picked again.
+- **The button says so**: "Print check 1043 to Payee A for $1,234.50, with 3
+  files". The preview and the paper are unchanged; nothing about the files is
+  drawn on the check.
+- **Sent after the check.** The check is sent as it is today. Its files are
+  sent when it has been taken, one at a time, in order, with the same
+  waiting and trying again as the check ([09](09-reconcile-api.md),
+  "Attachments"). A check is never held back, and never counted as unsent,
+  for want of a file; the Checks screen says "2 of 3 files sent", or why one
+  was refused.
+- **File names are the person's, and untrusted**: shown as text, never as
+  markup, and never used to build a path on this computer.
 
 ## After it prints
 
@@ -383,3 +422,16 @@ without one.
 
 **Name** on **Print an envelope** completes from the names with an address
 kept as well as from the payees, so that a donor is found as a payee is.
+
+## Open questions
+
+1. **Attachments on a check that is voided.** Voided after it was sent, its
+   files are in Reconcile already. Voided before it was sent (a jam), are
+   they sent at all? Leaning to no: the check goes with "VOID" across it to
+   explain the skipped number, and the invoice belongs to the reprint.
+2. **Attaching after printing**, from the Checks screen, for the invoice that
+   arrives later. Left out of the first version; it needs Reconcile to take a
+   file for a check that was sent long ago, which the design already needs.
+3. **The limits.** 10 files, 20 MB each and a total cap on a draft (about
+   100 MB, assumed) are this program's. Reconcile's own may differ; its
+   answer wins ([09](09-reconcile-api.md), "Attachments").

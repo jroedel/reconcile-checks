@@ -69,12 +69,12 @@ func (f *Files) SavePNG(account string, number int, png []byte) error {
 	return f.write(account, number, "png", png)
 }
 
-// Rename moves both files to another number. A file no longer at the old
+// Rename moves both files, and the folder of attachments, to another number. A file no longer at the old
 // number is skipped, so a rename can be run again after one that stopped
 // halfway; a file at the new number is never overwritten while the old one
 // is still there.
 func (f *Files) Rename(account string, from, to int) error {
-	for _, ext := range []string{"pdf", "png"} {
+	for _, ext := range []string{"pdf", "png", attachmentsExt} {
 		src, err := f.Path(account, from, ext)
 		if err != nil {
 			return err
@@ -104,7 +104,8 @@ func (f *Files) Rename(account string, from, to int) error {
 	return nil
 }
 
-// Remove deletes both files of a check that never reached the printer.
+// Remove deletes both files, and the folder of attachments, of a check that
+// never reached the printer.
 func (f *Files) Remove(account string, number int) error {
 	for _, ext := range []string{"pdf", "png"} {
 		p, err := f.Path(account, number, ext)
@@ -117,6 +118,16 @@ func (f *Files) Remove(account string, number int) error {
 		}
 	}
 
+	dir, err := f.Path(account, number, attachmentsExt)
+	if err != nil {
+		return err
+	}
+
+	// RemoveAll answers nil for a folder that is not there.
+	if err := os.RemoveAll(dir); err != nil {
+		return fmt.Errorf("removing check %d's attachments: %w", number, err)
+	}
+
 	return nil
 }
 
@@ -126,14 +137,25 @@ func (f *Files) write(account string, number int, ext string, b []byte) error {
 		return err
 	}
 
-	dir := filepath.Dir(path)
-	if err := os.MkdirAll(dir, 0o700); err != nil {
-		return fmt.Errorf("making the folder for %s's checks: %w", account, err)
+	if err := writeAtomic(path, b); err != nil {
+		return fmt.Errorf("saving check %d's %s file: %w", number, ext, err)
 	}
 
-	tmp, err := os.CreateTemp(dir, "."+strconv.Itoa(number)+"-*."+ext)
+	return nil
+}
+
+// writeAtomic writes b to a temporary file beside path, syncs it and renames
+// it over path, making the folder if need be: a crash leaves the old file or
+// the new one, never half of either.
+func writeAtomic(path string, b []byte) error {
+	dir := filepath.Dir(path)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return fmt.Errorf("making the folder %s: %w", dir, err)
+	}
+
+	tmp, err := os.CreateTemp(dir, "."+filepath.Base(path)+"-*")
 	if err != nil {
-		return fmt.Errorf("saving check %d's %s file: %w", number, ext, err)
+		return err
 	}
 
 	_, werr := tmp.Write(b)
@@ -142,12 +164,12 @@ func (f *Files) write(account string, number int, ext string, b []byte) error {
 
 	if err := errors.Join(werr, serr, cerr); err != nil {
 		os.Remove(tmp.Name())
-		return fmt.Errorf("saving check %d's %s file: %w", number, ext, err)
+		return err
 	}
 
 	if err := os.Rename(tmp.Name(), path); err != nil {
 		os.Remove(tmp.Name())
-		return fmt.Errorf("saving check %d's %s file: %w", number, ext, err)
+		return err
 	}
 
 	return nil

@@ -5,7 +5,7 @@ module github.com/jroedel/reconcile-checks
 // against the first 1.26 release and govulncheck would report every standard
 // library advisory fixed since. go-version.yml raises it when a 1.26 patch
 // release ships. One directive and no toolchain line: .claude/skills/writing-go.
-go 1.26.11
+go 1.26.12
 
 require (
 	github.com/BurntSushi/toml v1.6.0

@@ -45,6 +45,17 @@ const (
 type Sender interface {
 	Send(ctx context.Context, c Check, image []byte) (Receipt, error)
 	Void(ctx context.Context, account string, number int) error
+
+	// SendFile sends one of a check's attachments, after the check was
+	// taken. The answers are the send's: nil for taken (or taken before,
+	// which Reconcile must make safe), Refused for what only the person can
+	// answer, ErrSignedOut, ErrNoCheck for a number Reconcile has no check
+	// for, ErrFilesNotTaken for a Reconcile that takes no files, and any
+	// other error for Reconcile out of reach, to be tried again.
+	//
+	// Nothing about how it travels is decided here: Reconcile has not said
+	// (docs/09, "Attachments").
+	SendFile(ctx context.Context, c Check, a Attachment, data []byte) error
 }
 
 // Refused is Reconcile saying no to a check in a way only the person can
@@ -62,6 +73,11 @@ func (e Refused) Error() string { return e.Sentence }
 // ErrSignedOut is this computer not signed in, or its key ended: nothing
 // can be sent until someone signs in again.
 var ErrSignedOut = errors.New("this computer isn't signed in to Reconcile")
+
+// ErrFilesNotTaken is Reconcile, or this program's client of it, not taking
+// attachments yet. The files stay kept and unsent; nothing is counted, shown
+// as refused or tried again in a loop, and they go the day it does.
+var ErrFilesNotTaken = errors.New("attachments are not taken by Reconcile yet")
 
 // ErrNoCheck is a void of a number Reconcile has no check for: the send
 // never arrived. The check is sent, then voided.
@@ -93,6 +109,13 @@ func (b *Business) SendOne(ctx context.Context, account string, number int) Send
 	}
 
 	r, err := b.sendCheck(ctx, c)
+
+	// The files follow a check that went. How they fared is theirs to
+	// keep (the register has it) and not the check's to report: a check
+	// Reconcile took is sent, whatever became of its invoice.
+	if err == nil {
+		_ = b.sendFiles(ctx, account, number)
+	}
 
 	return Sending{Receipt: r, Err: err}
 }
@@ -138,7 +161,135 @@ func (b *Business) SendDue(ctx context.Context, every bool) (int, error) {
 		}
 	}
 
-	return sent, nil
+	return sent, b.sendFilesDue(ctx, every)
+}
+
+// sendFilesDue sends the files of the checks Reconcile has taken, oldest
+// check first, by the same rules of waiting as the checks: a refusal waits
+// for the person, a try that failed for want of Reconcile waits its turn. It
+// stops at the first that can't go for want of Reconcile.
+func (b *Business) sendFilesDue(ctx context.Context, every bool) error {
+	if b.filesNotTaken.Load() {
+		return nil
+	}
+
+	queue, err := b.store.WithUnsentFiles(ctx)
+	if err != nil {
+		return err
+	}
+
+	now := b.now()
+
+	for _, c := range queue {
+		if !every && (c.Send.Refusal != "" || c.Send.NextTry.After(now)) {
+			continue
+		}
+
+		if err := b.sendFiles(ctx, c.Account, c.Number); err != nil {
+			return err
+		}
+
+		if b.filesNotTaken.Load() {
+			return nil
+		}
+	}
+
+	return nil
+}
+
+// sendFiles sends a check's files that Reconcile hasn't taken, in the order
+// they were picked, and keeps each as it goes. With sendMu held.
+//
+// What a file's answer means for the rest:
+//
+//   - A refusal of that file (too large, a type, a role) waits for the person
+//     with Reconcile's sentence, which names the file; the others go on.
+//   - Reconcile out of reach stops it, with the wait a check has, since the
+//     rest wouldn't go either. The error is the caller's to stop on.
+//   - Reconcile with no check of that number means the send never arrived:
+//     the check is sent again, and its files after it.
+//   - Reconcile not taking files yet stops it without a trace.
+//
+// A void check's files are not sent (docs/06, "Open questions"): the
+// invoice belongs to the check written again. A refused file is not an error
+// to the caller; it is in the register.
+func (b *Business) sendFiles(ctx context.Context, account string, number int) error {
+	if b.sender == nil || b.filesNotTaken.Load() {
+		return nil
+	}
+
+	c, err := b.store.Get(ctx, account, number)
+	if err != nil {
+		return err
+	}
+
+	if c.State != Printed || c.Send.SentAt.IsZero() {
+		return nil
+	}
+
+	files, err := b.store.FilesOf(ctx, account, number)
+	if err != nil {
+		return err
+	}
+
+	clean := true
+
+	for _, a := range files {
+		if !a.SentAt.IsZero() {
+			continue
+		}
+
+		data, err := b.files.ReadAttachment(account, number, a)
+		if err != nil {
+			return fmt.Errorf("check %d's attachment %q couldn't be read to send: %w", number, a.Name, err)
+		}
+
+		err = b.sender.SendFile(ctx, c, a, data)
+
+		switch ref, refused := errors.AsType[Refused](err); {
+		case err == nil:
+			if err := b.store.MarkFileSent(ctx, account, number, a.Position, b.now()); err != nil {
+				return err
+			}
+		case errors.Is(err, ErrFilesNotTaken):
+			b.filesNotTaken.Store(true)
+
+			return nil
+		case errors.Is(err, ErrNoCheck):
+			// Reconcile lost the check, or never had it: it is sent
+			// again, at once, and these files after it.
+			if err := b.store.Unsend(ctx, account, number); err != nil {
+				return err
+			}
+
+			b.Nudge()
+
+			return nil
+		case refused:
+			clean = false
+
+			// Kept as the check's own refusal, with the file named, so
+			// the page that shows a refusal shows this one. Not a try
+			// to be made again: the person answers it.
+			attempts := c.Send.Attempts + 1
+
+			if err := b.store.MarkFailed(ctx, account, number, attempts, time.Time{}, a.Name+": "+ref.Sentence, ref.Conflict); err != nil {
+				return err
+			}
+
+			c.Send.Attempts = attempts
+		default:
+			return b.failed(ctx, c, err)
+		}
+	}
+
+	// Every file is in, and the check's last word is about a try that has
+	// been answered since: forget the tries and the refusal.
+	if clean && (c.Send.Attempts > 0 || c.Send.Refusal != "" || !c.Send.NextTry.IsZero()) {
+		return b.store.MarkFailed(ctx, account, number, 0, time.Time{}, "", "")
+	}
+
+	return nil
 }
 
 // sendCheck sends c and then its void, as far as each can go, and keeps in

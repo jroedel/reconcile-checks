@@ -358,6 +358,23 @@ WHERE (state IN ('printed', 'void') AND sent_at IS NULL)
 ORDER BY created_at, number`)
 }
 
+// WithUnsentFiles is the checks Reconcile has taken, not void, with a file it
+// has not, oldest first.
+func (s *Store) WithUnsentFiles(ctx context.Context) ([]checkbus.Check, error) {
+	return s.list(ctx, `
+WHERE state = 'printed' AND sent_at IS NOT NULL AND EXISTS (
+    SELECT 1 FROM check_files f
+    WHERE f.account = checks.account AND f.number = checks.number AND f.sent_at IS NULL)
+ORDER BY created_at, number`)
+}
+
+// MarkFileSent keeps Reconcile having taken one of a check's files.
+func (s *Store) MarkFileSent(ctx context.Context, account string, number int, position int, at time.Time) error {
+	return s.change(ctx, "marking a file sent of", number, `
+UPDATE check_files SET sent_at = ?
+WHERE account = ? AND number = ? AND position = ? AND sent_at IS NULL`, at.UnixMilli(), account, number, position)
+}
+
 // MarkSent keeps Reconcile having taken the check.
 func (s *Store) MarkSent(ctx context.Context, account string, number int, id, url string, at time.Time) error {
 	return s.change(ctx, "marking sent", number, `

@@ -182,6 +182,15 @@ func (b *Business) Send(ctx context.Context, c checkbus.Check, image []byte) (ch
 	return checkbus.Receipt{Outcome: sent.Outcome, ID: sent.Check.ID, URL: sent.Check.URL}, nil
 }
 
+// SendFile is the seam for a check's attachments, and says what is true
+// today: Reconcile has no way to take one for a check already sent, and its
+// contract is its own to write (docs/09, "Attachments"; jroedel/reconcile#184).
+// The files stay kept and unsent until this sends them, which is the only
+// thing that changes when it can.
+func (b *Business) SendFile(context.Context, checkbus.Check, checkbus.Attachment, []byte) error {
+	return checkbus.ErrFilesNotTaken
+}
+
 // Void voids the account's check with the number.
 func (b *Business) Void(ctx context.Context, key string, number int) error {
 	id, err := b.id(key)

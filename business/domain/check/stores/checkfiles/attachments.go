@@ -53,6 +53,21 @@ func (f *Files) AttachmentPath(account string, number int, a checkbus.Attachment
 	return filepath.Join(dir, fmt.Sprintf("%02d-%s.%s", a.Position, a.SHA256[:12], ext)), nil
 }
 
+// ReadAttachment is a check's attachment, to be sent.
+func (f *Files) ReadAttachment(account string, number int, a checkbus.Attachment) ([]byte, error) {
+	p, err := f.AttachmentPath(account, number, a)
+	if err != nil {
+		return nil, err
+	}
+
+	b, err := os.ReadFile(p)
+	if err != nil {
+		return nil, fmt.Errorf("reading check %d's attachment %d: %w", number, a.Position, err)
+	}
+
+	return b, nil
+}
+
 // Drafts is the folder of drafts. One at a time, a manifest being read, changed
 // and written back.
 type Drafts struct {

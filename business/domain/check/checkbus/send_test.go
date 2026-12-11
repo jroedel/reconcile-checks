@@ -19,10 +19,16 @@ type sender struct {
 	void   map[int][]error
 	all    error // every call answers it, when set
 	images map[int][]byte
+
+	// file answers a file of a check, by "number/position", once each,
+	// the way void does; the files whose turn isn't listed are taken.
+	file     map[string][]error
+	fileData map[string][]byte
+	notTaken bool // SendFile says Reconcile takes no files
 }
 
 func newSender() *sender {
-	return &sender{send: map[int]error{}, void: map[int][]error{}, images: map[int][]byte{}}
+	return &sender{send: map[int]error{}, void: map[int][]error{}, images: map[int][]byte{}, file: map[string][]error{}, fileData: map[string][]byte{}}
 }
 
 func (s *sender) Send(_ context.Context, c checkbus.Check, image []byte) (checkbus.Receipt, error) {
@@ -39,6 +45,31 @@ func (s *sender) Send(_ context.Context, c checkbus.Check, image []byte) (checkb
 	s.images[c.Number] = image
 
 	return checkbus.Receipt{Outcome: checkbus.Outstanding, ID: fmt.Sprintf("r%d", c.Number), URL: fmt.Sprintf("https://books.invalid/receipts/r%d", c.Number)}, nil
+}
+
+func (s *sender) SendFile(_ context.Context, c checkbus.Check, a checkbus.Attachment, data []byte) error {
+	key := fmt.Sprintf("%d/%d", c.Number, a.Position)
+	s.calls = append(s.calls, "file "+key)
+
+	if s.notTaken {
+		return checkbus.ErrFilesNotTaken
+	}
+
+	if s.all != nil {
+		return s.all
+	}
+
+	if errs := s.file[key]; len(errs) > 0 {
+		s.file[key] = errs[1:]
+
+		if errs[0] != nil {
+			return errs[0]
+		}
+	}
+
+	s.fileData[key] = data
+
+	return nil
 }
 
 func (s *sender) Void(_ context.Context, _ string, number int) error {

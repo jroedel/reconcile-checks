@@ -24,6 +24,7 @@ import (
 	"slices"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 	"unicode/utf8"
 
@@ -227,6 +228,15 @@ type Storer interface {
 	// order they are sent: all or none.
 	AddFiles(ctx context.Context, account string, number int, files []Attachment) error
 
+	// WithUnsentFiles is every check Reconcile has taken, not void, with a
+	// file it hasn't, oldest first. Apart from Unsent on purpose: that is
+	// what the Checks screen counts as waiting, and a check whose files
+	// Reconcile can't take yet would stay in the count for ever.
+	WithUnsentFiles(ctx context.Context) ([]Check, error)
+
+	// MarkFileSent keeps Reconcile having taken one of a check's files.
+	MarkFileSent(ctx context.Context, account string, number int, position int, at time.Time) error
+
 	// FilesOf is the files kept with a check, in order. None is an empty
 	// list, not an error.
 	FilesOf(ctx context.Context, account string, number int) ([]Attachment, error)
@@ -242,6 +252,7 @@ type Storer interface {
 // and PNG, along with them.
 type Files interface {
 	Read(account string, number int, ext string) ([]byte, error)
+	ReadAttachment(account string, number int, a Attachment) ([]byte, error)
 	Save(account string, number int, pdf, png []byte) error
 	SavePNG(account string, number int, png []byte) error
 	Rename(account string, from, to int) error
@@ -288,6 +299,12 @@ type Business struct {
 	// once. nudge asks Run to send now.
 	sendMu sync.Mutex
 	nudge  chan struct{}
+
+	// filesNotTaken is Reconcile having said, once, that it takes no files.
+	// It is said by the program's own client until Reconcile can, which is
+	// a new version of the program, so it is remembered for this run and
+	// the files are not read from the disk every minute to be told again.
+	filesNotTaken atomic.Bool
 
 	// draftMu makes adding to and removing from a draft one at a time, so
 	// that two files picked at once cannot both be the tenth.

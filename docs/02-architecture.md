@@ -121,12 +121,15 @@ directory.
 | The key | The desktop keyring, or `~/.config/reconcile-checks/key` (0600) | Windows Credential Manager |
 | The register, the lock, the log | `~/.local/share/reconcile-checks/` | `%LocalAppData%\reconcile-checks\` |
 | Each check's PDF and PNG | `…/checks/<account>/<number>.{pdf,png}` under the data directory | the same |
+| A check's attachments (planned) | `…/checks/<account>/<number>.files/` beside them, and a draft of them, before Print, in `…/drafts/<draft>/` | the same |
 
 The program lives where its own user can write, so that it can update
 itself without asking for an administrator ([10](10-install-update-and-releases.md)).
 
 The data directory holds the only copy of a check not yet sent, and the
-only copy of the PDF ever. It belongs in the computer's backup.
+only copy of the PDF ever, and of a check's attachments until Reconcile has
+them. Their names and what was sent are in the register's own table, one row
+a file ([06](06-writing-a-check.md), "Attachments"). It belongs in the computer's backup.
 
 `--config <path>` points the program at another config, and the config names
 its own data directory, so a development run never touches the real register

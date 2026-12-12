@@ -170,8 +170,12 @@ was written ([07](07-the-image.md), "Attachments").
   sent when it has been taken, one at a time, in order, with the same
   waiting and trying again as the check ([09](09-reconcile-api.md),
   "Attachments"). A check is never held back, and never counted as unsent,
-  for want of a file; the Checks screen says "2 of 3 files sent", or why one
-  was refused.
+  for want of a file. The Checks screen says "3 files, 2 sent" beside a
+  check and "N files waiting for Reconcile" above the list; a check's page
+  lists each file with where it is (sent, waiting for the check, waiting for
+  Reconcile, or not sent because the check is void), and says so when Reconcile
+  refused one, in Reconcile's words. *Built.* The files themselves cannot yet be
+  opened from the page; they are in the check's folder.
 - **Needs the page's script.** Every other step of this form is a plain
   post; a file field cannot be kept across a form that comes back, so the
   files are sent by the script as they are chosen. With the script off, the

@@ -8,6 +8,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/jroedel/reconcile-checks/app/sdk/page"
 	"github.com/jroedel/reconcile-checks/business/domain/check/checkbus"
 )
 
@@ -54,7 +55,7 @@ func (a *App) filesOf(draft string) []fileView {
 
 	out := make([]fileView, 0, len(have))
 	for _, f := range have {
-		out = append(out, fileView{Position: f.Position, Name: f.Name, Size: sizeText(f.Size)})
+		out = append(out, fileView{Position: f.Position, Name: f.Name, Size: page.Size(f.Size)})
 	}
 
 	return out
@@ -129,18 +130,6 @@ func fileSentence(err error) string {
 	}
 
 	return "That file could not be kept. Try adding it again."
-}
-
-// sizeText is a file's size as a person reads it.
-func sizeText(n int64) string {
-	switch {
-	case n >= 1<<20:
-		return fmt.Sprintf("%.1f MB", float64(n)/(1<<20))
-	case n >= 1<<10:
-		return fmt.Sprintf("%d KB", (n+1<<10-1)>>10)
-	default:
-		return fmt.Sprintf("%d bytes", n)
-	}
 }
 
 // withFiles is the button's ending: ", with 3 files".

@@ -9,6 +9,7 @@
 <a href="/checks?show=unsent"{{if eq .Show "unsent"}} aria-current="page"{{end}}>Waiting for Reconcile ({{.Unsent}})</a> ·
 <a href="/checks?show=void"{{if eq .Show "void"}} aria-current="page"{{end}}>Void</a>
 </p>
+{{if .Waiting}}<p class="hint" id="files-waiting">{{.Waiting}}</p>{{end}}
 {{if .Unsent}}
 <form method="post" action="/checks/send" class="inline">
 <input type="hidden" name="form_token" value="{{$.FormToken}}">
@@ -24,7 +25,7 @@
 <td>{{.WrittenOn.Format "Jan 2, 2006"}}</td>
 <td>{{.Payee}}</td>
 <td class="num">{{.Amount}}</td>
-<td>{{.Memo}}</td>
+<td>{{.Memo}}{{with index $.Data.Files (printf "%s/%d" .Account .Number)}} <span class="hint">{{.}}</span>{{end}}</td>
 <td>{{if eq .State "printing"}}not answered{{else}}{{if eq .State "void"}}void{{end}}{{if .Send.Refusal}}{{if eq .State "void"}}; {{end}}<strong>refused</strong>{{else if .Send.SentAt.IsZero}}{{if eq .State "void"}}; {{end}}not sent{{else if and (eq .State "void") .Send.VoidSentAt.IsZero}}; void not sent{{else if .Send.URL}}{{if eq .State "void"}}; {{end}}<a href="{{.Send.URL}}">in Reconcile</a>{{end}}{{end}}</td>
 </tr>
 {{end}}</tbody>

@@ -11,6 +11,7 @@ import (
 	"fmt"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -50,11 +51,13 @@ func New(cfg Config) (*App, error) {
 const shown = 200
 
 type listView struct {
-	Checks []checkbus.Check
-	Show   string // all, void, unsent
-	Unsent int
-	Error  string
-	Notice string // after Send now
+	Checks  []checkbus.Check
+	Files   map[string]string // by "account/number": "3 files, 2 sent", for a check that has any
+	Waiting string            // "2 files waiting for Reconcile", or empty
+	Show    string            // all, void, unsent
+	Unsent  int
+	Error   string
+	Notice  string // after Send now
 }
 
 // List is the register.
@@ -75,6 +78,12 @@ func (a *App) List(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 
+	v.Files = a.fileLines(r.Context(), checksOf(all, unsent, show))
+
+	if n, ferr := a.cfg.Checks.FilesWaiting(r.Context()); ferr == nil && n > 0 {
+		v.Waiting = fmt.Sprintf("%d %s waiting for Reconcile.", n, plural(n, "file", "files"))
+	}
+
 	switch show {
 	case "void":
 		for _, c := range all {
@@ -92,7 +101,12 @@ func (a *App) List(w http.ResponseWriter, r *http.Request) {
 	a.cfg.Render.Render(w, r, http.StatusOK, "checks", v)
 }
 
+type fileView struct {
+	Name, Size, State string
+}
+
 type checkView struct {
+	Files   []fileView
 	Check   checkbus.Check
 	Error   string
 	Field   string
@@ -196,7 +210,67 @@ func (a *App) SendNow(w http.ResponseWriter, r *http.Request) {
 
 func (a *App) show(w http.ResponseWriter, r *http.Request, status int, v checkView) {
 	v.Sending = sending(v.Check)
+
+	if files, err := a.cfg.Checks.CheckAttachments(r.Context(), v.Check.Account, v.Check.Number); err == nil {
+		for _, f := range files {
+			v.Files = append(v.Files, fileView{Name: f.Name, Size: page.Size(f.Size), State: fileState(v.Check, f)})
+		}
+	}
+
 	a.cfg.Render.Render(w, r, status, "check", v)
+}
+
+// checksOf is the checks the screen is about to list.
+func checksOf(all, unsent []checkbus.Check, show string) []checkbus.Check {
+	switch show {
+	case "void":
+		return slices.DeleteFunc(slices.Clone(all), func(c checkbus.Check) bool { return c.State != checkbus.Void })
+	case "unsent":
+		return unsent
+	}
+
+	return all
+}
+
+// fileLines is, for each check listed that has files, "3 files, 2 sent". One
+// small query a check, on a register of at most `shown` rows on this
+// computer's own disk, which is cheaper than a second query to keep in step.
+func (a *App) fileLines(ctx context.Context, checks []checkbus.Check) map[string]string {
+	out := map[string]string{}
+
+	for _, c := range checks {
+		files, err := a.cfg.Checks.CheckAttachments(ctx, c.Account, c.Number)
+		if err != nil || len(files) == 0 {
+			continue
+		}
+
+		sent := 0
+		for _, f := range files {
+			if !f.SentAt.IsZero() {
+				sent++
+			}
+		}
+
+		out[fmt.Sprintf("%s/%d", c.Account, c.Number)] = fmt.Sprintf("%d %s, %d sent", len(files), plural(len(files), "file", "files"), sent)
+	}
+
+	return out
+}
+
+// fileState says where a file is, in the order things happen to it: taken, or
+// not to be sent for a void check, or held back until its check is, or waiting
+// for Reconcile.
+func fileState(c checkbus.Check, f checkbus.Attachment) string {
+	switch {
+	case !f.SentAt.IsZero():
+		return "sent to Reconcile"
+	case c.State == checkbus.Void:
+		return "not sent: the check is void"
+	case c.Send.SentAt.IsZero():
+		return "waiting for the check to be sent"
+	default:
+		return "waiting for Reconcile"
+	}
 }
 
 // sending says what Reconcile has of the check.
@@ -204,6 +278,9 @@ func sending(c checkbus.Check) string {
 	switch {
 	case c.State == checkbus.Printing:
 		return "Not yet: nobody has said whether it printed correctly."
+	case c.Send.Refusal != "" && !c.Send.SentAt.IsZero():
+		// The check was taken; what was refused is one of its files.
+		return "Reconcile has it, but refused a file: " + c.Send.Refusal
 	case c.Send.Refusal != "":
 		return "Reconcile refused it: " + c.Send.Refusal
 	case !c.Send.NextTry.IsZero():

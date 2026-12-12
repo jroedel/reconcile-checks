@@ -2,7 +2,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 
-import { debounce, fillEmpty, previewQuery, summary } from "./form.mjs";
+import { countText, debounce, fillEmpty, previewQuery, removeRequest, summary, uploadRequest } from "./form.mjs";
 
 test("the preview's address has the fields typed, and only those", () => {
   const q = previewQuery({ account: "checking-a", number: "1043", payee: "Payee A & Sons", amount: "", stub_note: "line 1\nline 2" });
@@ -41,4 +41,31 @@ test("debounce waits for a pause", async () => {
   await new Promise((done) => setTimeout(done, 60));
 
   assert.equal(calls, 1);
+});
+
+test("the button says how many files go with the check", () => {
+  const f = { number: "1043", payee: "Payee A" };
+  assert.equal(summary(f, "$1.00", 0), "Print check 1043 to Payee A for $1.00");
+  assert.equal(summary(f, "$1.00", 1), "Print check 1043 to Payee A for $1.00, with 1 file");
+  assert.equal(summary(f, "$1.00", 3), "Print check 1043 to Payee A for $1.00, with 3 files");
+  assert.equal(summary({ number: "", payee: "x" }, "$1.00", 3), "Print check");
+});
+
+test("a file is sent as the body, its name encoded, with the form's token", () => {
+  const file = { name: "Invoice #8812 / März.pdf" };
+  const [path, options] = uploadRequest("0123abcd", file, "tok");
+
+  assert.equal(path, "/write/drafts/0123abcd/files");
+  assert.equal(options.method, "POST");
+  assert.equal(options.body, file);
+  assert.equal(options.headers["X-Form-Token"], "tok");
+  assert.equal(decodeURIComponent(options.headers["X-File-Name"]), file.name);
+  assert.doesNotMatch(options.headers["X-File-Name"], /[\s\/#]/);
+});
+
+test("removing a file names its place, and the count reads as it does on the page", () => {
+  const [path, options] = removeRequest("0123abcd", "2", "tok");
+  assert.equal(path, "/write/drafts/0123abcd/files/2/remove");
+  assert.equal(options.headers["X-Form-Token"], "tok");
+  assert.equal(countText(3, 10), "3 of 10");
 });

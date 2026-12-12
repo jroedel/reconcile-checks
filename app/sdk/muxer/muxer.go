@@ -64,9 +64,19 @@ import (
 	"github.com/jroedel/reconcile-checks/foundation/web"
 )
 
-// maxBody is the most any request may send. Nothing here sends more than a
-// form of a few fields.
+// maxBody is the most a request may send. Nothing here sends more than a form
+// of a few fields, except a file picked for a check, which is one request of
+// its own (writeapp.Upload) and may be as large as a file may be, with a
+// little over for the way it is sent.
 const maxBody = 64 << 10
+
+func bodyLimit(r *http.Request) int64 {
+	if writeapp.IsUpload(r) {
+		return checkbus.MaxAttachmentSize + 64<<10
+	}
+
+	return maxBody
+}
 
 // Policy is the response headers for every answer. Nothing from the internet:
 // the page never talks to Reconcile or the printer, the server does.
@@ -188,6 +198,9 @@ func New(cfg Config) (http.Handler, error) {
 	app.HandleFunc("GET /write/defaults", write.Defaults)
 	app.HandleFunc("GET /write/proposal", write.Proposal)
 	app.HandleFunc("GET /write/payees", write.Payees)
+	app.HandleFunc("POST /write/drafts/{draft}/files", write.Upload)
+	app.HandleFunc("POST /write/drafts/{draft}/files/{position}/remove", write.Unattach)
+	app.HandleFunc("GET /write/drafts/{draft}/files", write.Attached)
 
 	app.HandleFunc("GET /checks", checks.List)
 	app.HandleFunc("GET /checks/{account}/{number}", checks.Check)
@@ -243,6 +256,6 @@ func New(cfg Config) (http.Handler, error) {
 		web.SecureHeaders(Policy),
 		web.RequireLocalHost(cfg.Port),
 		mid.Authenticate(cfg.Sessions),
-		web.MaxBody(maxBody),
+		web.MaxBody(bodyLimit),
 	), nil
 }

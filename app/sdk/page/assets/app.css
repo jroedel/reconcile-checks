@@ -217,6 +217,13 @@ form.inline { display: inline-block; margin: 0 0.5rem 0.5rem 0; }
 .aside p { margin-bottom: 0.5rem; }
 
 .field { margin-bottom: var(--gap); }
+
+/* The files picked for a check: a name, its size, and Remove, a line each. */
+.field .label { display: block; font-weight: 600; }
+.files { list-style: none; margin: 0.25rem 0 0; padding: 0; }
+.files li { padding: 0.25rem 0; overflow-wrap: anywhere; }
+.files .file-name { margin-right: 0.5rem; }
+.files .uploading { color: var(--muted); }
 .hint { color: var(--muted); font-size: 0.9rem; margin-top: 0.25rem; }
 
 /* ---------------------------------------------------------------- notices */

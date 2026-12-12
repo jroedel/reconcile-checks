@@ -1,5 +1,6 @@
 {{define "title"}}Write a check · Reconcile Checks{{end}}
 {{define "scripts"}}<script type="module" src="{{asset "write.mjs"}}"></script>
+<script type="module" src="{{asset "attachments.mjs"}}"></script>
 {{end}}
 {{define "content"}}
 {{with .Data}}
@@ -17,6 +18,7 @@
 <div class="write">
 <form method="post" action="/checks" class="write-form" id="write">
 <input type="hidden" name="form_token" value="{{$.FormToken}}">
+<input type="hidden" name="draft" value="{{.Form.Draft}}">
 {{if .Form.ReprintOf}}<input type="hidden" name="reprint_of" value="{{.Form.ReprintOf}}">{{end}}
 
 {{if gt (len .Accounts) 1}}
@@ -59,6 +61,18 @@
 <label for="memo">Memo</label>
 <input type="text" id="memo" name="memo" value="{{.Form.Memo}}" autocomplete="off"{{if eq .Field "memo"}} aria-invalid="true" autofocus{{end}}>
 <p class="hint">What it is for: the accountants see it in Reconcile.</p>
+</div>
+
+<div class="field attachments" id="attachments" data-max="{{.MaxFiles}}">
+<span class="label" id="attachments-label">Attachments</span>
+<ul class="files" id="attachment-list" aria-labelledby="attachments-label">{{range .Files}}
+<li data-position="{{.Position}}"><span class="file-name">{{.Name}}</span> <span class="hint">{{.Size}}</span> <button type="button" class="link" data-remove="{{.Position}}">Remove</button></li>{{end}}
+</ul>
+<p class="hint"><span id="attachment-count">{{len .Files}} of {{.MaxFiles}}</span>. Images and PDFs, up to 20 MB each: the invoice or receipt this check pays. They go to Reconcile with the check.</p>
+<p><input type="file" id="attachment-input" multiple accept="image/png,image/jpeg,image/webp,image/heic,application/pdf,.heic,.pdf" hidden>
+<button type="button" id="attachment-add" class="quiet" hidden>Add files</button></p>
+<noscript><p class="hint">Adding files needs this page's script, which is off.</p></noscript>
+<p class="notice" id="attachment-problem" role="alert" hidden></p>
 </div>
 
 <div class="field">

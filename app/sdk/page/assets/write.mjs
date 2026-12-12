@@ -70,7 +70,7 @@ if (form) {
   }
 
   function label() {
-    if (button && !asking) button.textContent = summary(fields(), figures);
+    if (button && !asking) button.textContent = summary(fields(), figures, $("attachment-list")?.children.length ?? 0);
   }
 
   // The line under Pay to: which list knows the name (docs/06, "Payees").
@@ -125,6 +125,9 @@ if (form) {
     sayAmount().catch(() => {});
     redraw().catch(() => {});
   }, 250);
+
+  // The files picked are attachments.mjs's: when they change, the button says so.
+  form.addEventListener("attachments", label);
 
   form.addEventListener("input", (e) => {
     if (e.target === number) number.dataset.typed = "1";

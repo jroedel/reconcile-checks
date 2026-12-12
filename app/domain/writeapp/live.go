@@ -142,7 +142,10 @@ func (a *App) Job(w http.ResponseWriter, r *http.Request) {
 	reply(w, out)
 }
 
-func reply(w http.ResponseWriter, v any) {
+func reply(w http.ResponseWriter, v any) { replyStatus(w, http.StatusOK, v) }
+
+func replyStatus(w http.ResponseWriter, status int, v any) {
 	w.Header().Set("Content-Type", "application/json; charset=utf-8")
+	w.WriteHeader(status)
 	json.NewEncoder(w).Encode(v)
 }

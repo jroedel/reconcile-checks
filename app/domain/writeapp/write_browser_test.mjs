@@ -241,13 +241,17 @@ test("files are picked, kept across an error, removed, and refused when they are
   writeFileSync(fake, "MZ this is a program, not a pdf");
 
   await fill("number", "1050");
-  await fill("payee", "Payee A Plumbing");
+  // A payee never paid: one already paid would offer its last check's
+  // amount when left, and that answer can land in the middle of typing.
+  await fill("payee", "Payee C Roofing");
   await fill("amount", "10");
+
+  await page.waitFor(`document.getElementById("print").textContent === "Print check 1050 to Payee C Roofing for $10.00"`);
 
   await page.setFiles("#attachment-input", [pdf, png]);
   await page.waitFor(`document.querySelectorAll("#attachment-list li").length === 2`);
   assert.equal(await page.evaluate(`document.getElementById("attachment-count").textContent`), "2 of 10");
-  await page.waitFor(`document.getElementById("print").textContent === "Print check 1050 to Payee A Plumbing for $10.00, with 2 files"`);
+  await page.waitFor(`document.getElementById("print").textContent === "Print check 1050 to Payee C Roofing for $10.00, with 2 files"`);
 
   // The name is text: no element came of the markup in it.
   assert.equal(await page.evaluate(`document.querySelectorAll("#attachment-list b").length`), 0);

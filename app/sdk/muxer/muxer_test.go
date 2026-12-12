@@ -1,6 +1,7 @@
 package muxer_test
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"io"
@@ -128,9 +129,12 @@ func setup(t *testing.T) *fixture {
 
 	inBooks := booksbus.New(booksbus.Config{SignIn: signIn, Settings: settings})
 
+	kept := checkfiles.New(filepath.Join(t.TempDir(), "checks"))
+
 	checks := checkbus.New(checkbus.Config{
 		Store:    checkdb.NewStore(db),
-		Files:    checkfiles.New(filepath.Join(t.TempDir(), "checks")),
+		Files:    kept,
+		Drafts:   checkfiles.NewDrafts(filepath.Join(t.TempDir(), "drafts"), kept),
 		Accounts: settings.ForChecks(),
 		Books:    inBooks,
 		Sender:   inBooks,
@@ -1464,4 +1468,133 @@ func TestThePayeesScreen(t *testing.T) {
 	if page := f.get(t, "/payees?q=nobody"); !strings.Contains(page, "No payee here or in Reconcile matches") {
 		t.Errorf("a search that finds nobody:\n%s", page)
 	}
+}
+
+// upload is a file sent from the form's script: the file as the body, its name
+// beside it, and the form token in the header.
+func (f *fixture) upload(draft, name string, body []byte, token bool) *httptest.ResponseRecorder {
+	q := httptest.NewRequest("POST", "/write/drafts/"+draft+"/files", bytes.NewReader(body))
+	q.Host = host
+	q.AddCookie(f.sessions.Cookie())
+	q.Header.Set("Sec-Fetch-Site", "same-origin")
+	q.Header.Set("Origin", "http://"+host)
+	q.Header.Set("X-File-Name", url.PathEscape(name))
+
+	if token {
+		q.Header.Set(mid.FormHeader, f.sessions.FormToken())
+	}
+
+	w := httptest.NewRecorder()
+	f.h.ServeHTTP(w, q)
+
+	return w
+}
+
+// Files are picked on the form, kept in its draft, listed from what the
+// program holds, carried by Print as a draft's name alone, and kept with the
+// check.
+func TestPickingFilesForACheck(t *testing.T) {
+	t.Parallel()
+
+	f := setup(t)
+	f.account(t)
+
+	// The form comes with a draft of its own, and says what it will print
+	// with it.
+	page := f.get(t, "/")
+	draft := between(page, `name="draft" value="`, `"`)
+
+	if !checkbus.ValidDraft(draft) || !strings.Contains(page, `0 of 10`) {
+		t.Fatalf("the form has no draft or no count (draft %q)", draft)
+	}
+
+	pdf := []byte("%PDF-1.4\n% an invented invoice\n%%EOF\n")
+
+	// Sent without the token it is refused, and nothing is kept.
+	if w := f.upload(draft, "invoice.pdf", pdf, false); w.Code != http.StatusForbidden {
+		t.Errorf("a file without the token: %d", w.Code)
+	}
+
+	w := f.upload(draft, "Invoice 8812.pdf", pdf, true)
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"name":"Invoice 8812.pdf"`) {
+		t.Fatalf("a file: %d\n%s", w.Code, w.Body)
+	}
+
+	// An executable named .pdf is refused, in a sentence, and the list is
+	// still the one file.
+	w = f.upload(draft, "invoice.pdf", []byte("MZ\x90\x00 not a pdf"), true)
+	if w.Code != http.StatusUnprocessableEntity || !strings.Contains(w.Body.String(), "neither, whatever its name says") ||
+		strings.Count(w.Body.String(), `"position"`) != 1 {
+		t.Errorf("a file that is not one: %d\n%s", w.Code, w.Body)
+	}
+
+	// A name is only shown: markup in it comes back as text.
+	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 32)...)
+	if w = f.upload(draft, `<img src=x onerror=alert(1)>.png`, png, true); w.Code != http.StatusOK {
+		t.Fatalf("a png: %d\n%s", w.Code, w.Body)
+	}
+
+	post := check("1043")
+	post["draft"] = []string{draft}
+	post["answered"] = []string{"new-payee=payee a plumbing"}
+
+	// A form back for an error still holds its files.
+	bad := check("1043")
+	bad["draft"] = []string{draft}
+	bad["amount"] = []string{"12.345"}
+
+	if w := f.post(t, "/checks", bad); w.Code != http.StatusUnprocessableEntity ||
+		!strings.Contains(w.Body.String(), "Invoice 8812.pdf") ||
+		strings.Contains(w.Body.String(), "<img src=x") || !strings.Contains(w.Body.String(), "2 of 10") ||
+		!strings.Contains(w.Body.String(), `value="`+draft+`"`) {
+		t.Errorf("the form back for an error lost its files:\n%s", w.Body)
+	}
+
+	// Remove one.
+	if w := f.post(t, "/write/drafts/"+draft+"/files/2/remove", url.Values{}); w.Code != http.StatusOK || strings.Count(w.Body.String(), `"position"`) != 1 {
+		t.Errorf("remove: %d\n%s", w.Code, w.Body)
+	}
+
+	if w := f.post(t, "/checks", post); w.Code != http.StatusSeeOther {
+		t.Fatalf("printing: %d\n%s", w.Code, w.Body)
+	}
+
+	kept, err := f.checks.CheckAttachments(t.Context(), "checking-a", 1043)
+	if err != nil || len(kept) != 1 || kept[0].Name != "Invoice 8812.pdf" {
+		t.Errorf("kept with the check: %v, %v", kept, err)
+	}
+}
+
+// A draft's id is a folder's name, so what is not one is refused before
+// anything is made from it; and the file route has its own, larger limit.
+func TestTheFileRouteHoldsItsLimits(t *testing.T) {
+	t.Parallel()
+
+	f := setup(t)
+	f.account(t)
+
+	for _, draft := range []string{"short", strings.Repeat("g", 32), strings.Repeat("A", 32)} {
+		if w := f.upload(draft, "a.pdf", []byte("%PDF-1.4\n"), true); w.Code != http.StatusUnprocessableEntity {
+			t.Errorf("draft %q: %d\n%s", draft, w.Code, w.Body)
+		}
+	}
+
+	draft := checkbus.NewDraft()
+
+	big := append([]byte("%PDF-1.4\n"), make([]byte, checkbus.MaxAttachmentSize+1<<20)...)
+	if w := f.upload(draft, "big.pdf", big, true); w.Code == http.StatusOK {
+		t.Errorf("a file past the limit was taken")
+	}
+
+	ok := append([]byte("%PDF-1.4\n"), make([]byte, 5<<20)...)
+	if w := f.upload(draft, "five.pdf", ok, true); w.Code != http.StatusOK {
+		t.Errorf("a file of 5 MB, far past a form's 64 KB: %d\n%s", w.Code, w.Body)
+	}
+}
+
+func between(s, from, to string) string {
+	_, rest, _ := strings.Cut(s, from)
+	v, _, _ := strings.Cut(rest, to)
+
+	return v
 }

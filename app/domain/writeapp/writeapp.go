@@ -80,6 +80,9 @@ const follow = 2 * time.Minute
 // it was typed, not as it was understood.
 type fields struct {
 	Account, Number, Date, Payee, Amount, Memo, StubNote, ReprintOf string
+
+	// Draft is the id of the files picked for this check (attachments.go).
+	Draft string
 }
 
 type formView struct {
@@ -99,8 +102,10 @@ type formView struct {
 	Error, Field string
 	Notice       string // a check printed, or voided for a reprint
 	Left         []checkbus.Check
-	Summary      string // the button: "Print check 1043 to Payee A for $1,234.50"
-	Words        string // the amount in words, as it will be printed
+	Summary      string     // the button: "Print check 1043 to Payee A for $1,234.50"
+	Words        string     // the amount in words, as it will be printed
+	Files        []fileView // picked for this check, from the draft
+	MaxFiles     int
 
 	Preview, PreviewWhole template.URL // the preview of the form as it stands
 }
@@ -146,6 +151,7 @@ func (a *App) Print(w http.ResponseWriter, r *http.Request) {
 		Memo:      r.PostFormValue("memo"),
 		StubNote:  r.PostFormValue("stub_note"),
 		ReprintOf: r.PostFormValue("reprint_of"),
+		Draft:     r.PostFormValue("draft"),
 	}
 
 	v := formView{Form: f}
@@ -153,6 +159,7 @@ func (a *App) Print(w http.ResponseWriter, r *http.Request) {
 	nc, err := parse(f)
 	if err == nil {
 		nc.Answered = answered(r.PostForm["answered"], nc)
+		nc.Draft = f.Draft
 
 		var (
 			c   checkbus.Check
@@ -438,9 +445,17 @@ func (a *App) form(w http.ResponseWriter, r *http.Request, status int, v formVie
 	v.Known = a.known(ctx, v.Form.Account, v.Form.Payee)
 	v.Left, _ = a.cfg.Checks.LeftPrinting(ctx)
 
+	// The files are the draft's: a form without one starts one, and a
+	// draft's id that is not one (a hand-edited form) is replaced.
+	if !checkbus.ValidDraft(v.Form.Draft) {
+		v.Form.Draft = checkbus.NewDraft()
+	}
+
+	v.Files, v.MaxFiles = a.filesOf(v.Form.Draft), checkbus.MaxAttachments
+
 	v.Summary = "Print check"
 	if nc, err := parse(v.Form); err == nil {
-		v.Summary = fmt.Sprintf("Print check %d to %s for %s", nc.Number, nc.Payee, nc.Amount)
+		v.Summary = fmt.Sprintf("Print check %d to %s for %s%s", nc.Number, nc.Payee, nc.Amount, withFiles(len(v.Files)))
 
 		if words, err := nc.Amount.Words(); err == nil {
 			v.Words = words
@@ -528,6 +543,8 @@ func formOf(nc checkbus.NewCheck) fields {
 	if nc.ReprintOf > 0 {
 		f.ReprintOf = strconv.Itoa(nc.ReprintOf)
 	}
+
+	f.Draft = nc.Draft
 
 	return f
 }

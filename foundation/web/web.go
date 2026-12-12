@@ -329,12 +329,13 @@ func sameOrigin(r *http.Request, port string) bool {
 
 // --- body size --------------------------------------------------------------
 
-// MaxBody caps what a request may send.
-func MaxBody(n int64) Middleware {
+// MaxBody caps what a request may send, by what the request is: most routes
+// take a form of a few fields, and one takes a file.
+func MaxBody(limit func(*http.Request) int64) Middleware {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if r.Body != nil {
-				r.Body = http.MaxBytesReader(w, r.Body, n)
+				r.Body = http.MaxBytesReader(w, r.Body, limit(r))
 			}
 
 			next.ServeHTTP(w, r)

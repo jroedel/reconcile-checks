@@ -14,7 +14,8 @@
 // Set SCREENSHOTS to a directory to keep pictures of the form.
 import { after, before, test } from "node:test";
 import assert from "node:assert/strict";
-import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
 import { join } from "node:path";
 
 import { launch, skip, stage } from "../../../scripts/browser.mjs";
@@ -223,4 +224,56 @@ test("a check is written, printed and confirmed, with the script in the page", {
   await shot("write-again.png");
 
   assert.deepEqual(page.errors, [], "the page logged errors");
+});
+
+test("files are picked, kept across an error, removed, and refused when they are not files", { skip: skip() }, async () => {
+  await page.goto(`${server.base}/`);
+  await page.waitFor(`document.getElementById("attachment-add") && !document.getElementById("attachment-add").hidden`);
+  page.errors.length = 0;
+
+  // Invented files; one is named as markup, to be shown as text.
+  const dir = mkdtempSync(join(tmpdir(), "attach-"));
+  const pdf = join(dir, "Invoice 8812.pdf");
+  const png = join(dir, "<b>receipt.png");
+  const fake = join(dir, "notes.pdf");
+  writeFileSync(pdf, "%PDF-1.4\n% an invented invoice\n%%EOF\n");
+  writeFileSync(png, Buffer.concat([Buffer.from("\x89PNG\r\n\x1a\n", "latin1"), Buffer.alloc(40)]));
+  writeFileSync(fake, "MZ this is a program, not a pdf");
+
+  await fill("number", "1050");
+  await fill("payee", "Payee A Plumbing");
+  await fill("amount", "10");
+
+  await page.setFiles("#attachment-input", [pdf, png]);
+  await page.waitFor(`document.querySelectorAll("#attachment-list li").length === 2`);
+  assert.equal(await page.evaluate(`document.getElementById("attachment-count").textContent`), "2 of 10");
+  await page.waitFor(`document.getElementById("print").textContent === "Print check 1050 to Payee A Plumbing for $10.00, with 2 files"`);
+
+  // The name is text: no element came of the markup in it.
+  assert.equal(await page.evaluate(`document.querySelectorAll("#attachment-list b").length`), 0);
+  assert.equal(await page.evaluate(`document.querySelectorAll("#attachment-list .file-name")[1].textContent`), "<b>receipt.png");
+
+  // A file that is not what its name says is refused, in a sentence, and
+  // the list is as it was.
+  await page.setFiles("#attachment-input", [fake]);
+  await page.waitFor(`!document.getElementById("attachment-problem").hidden`);
+  assert.match(await page.evaluate(`document.getElementById("attachment-problem").textContent`), /notes\.pdf: .*neither, whatever its name says/);
+  assert.equal(await page.evaluate(`document.querySelectorAll("#attachment-list li").length`), 2);
+
+  await shot("write-attachments.png");
+
+  // Remove the first; the button follows.
+  await page.click("#attachment-list li button");
+  await page.waitFor(`document.querySelectorAll("#attachment-list li").length === 1`);
+  await page.waitFor(`document.getElementById("print").textContent.endsWith(", with 1 file")`);
+
+  // The form back for an error still has its file: nothing about a file
+  // field survives a reload by itself.
+  await fill("amount", "10.555");
+  await page.click("#print");
+  await page.waitFor(`document.body.textContent.includes("Amount") && document.querySelectorAll("#attachment-list li").length === 1`);
+  assert.equal(await page.evaluate(`document.querySelector("#attachment-list .file-name").textContent`), "<b>receipt.png");
+
+  const others = page.errors.filter((e) => !/status of 42[02]/.test(e));
+  assert.deepEqual(others, [], "the page logged errors");
 });

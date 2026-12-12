@@ -137,7 +137,9 @@ knows shows as new, as the question on Print already treats it.
 
 ## Attachments
 
-*Planned; not built.* The paper that justifies a check (the invoice, the
+*Built: picking, keeping, and showing them on this form. Sending them to
+Reconcile waits for Reconcile ([09](09-reconcile-api.md), "Attachments"); the
+files stay kept and unsent until then.* The paper that justifies a check (the invoice, the
 quote, the receipt) is picked on this form and goes to Reconcile with the
 check, so that whoever looks at the charge later sees the check and why it
 was written ([07](07-the-image.md), "Attachments").
@@ -170,6 +172,10 @@ was written ([07](07-the-image.md), "Attachments").
   "Attachments"). A check is never held back, and never counted as unsent,
   for want of a file; the Checks screen says "2 of 3 files sent", or why one
   was refused.
+- **Needs the page's script.** Every other step of this form is a plain
+  post; a file field cannot be kept across a form that comes back, so the
+  files are sent by the script as they are chosen. With the script off, the
+  list is shown and nothing can be added.
 - **File names are the person's, and untrusted**: shown as text, never as
   markup, and never used to build a path on this computer.
 
@@ -425,10 +431,11 @@ kept as well as from the payees, so that a donor is found as a payee is.
 
 ## Open questions
 
-1. **Attachments on a check that is voided.** Voided after it was sent, its
-   files are in Reconcile already. Voided before it was sent (a jam), are
-   they sent at all? Leaning to no: the check goes with "VOID" across it to
-   explain the skipped number, and the invoice belongs to the reprint.
+1. **Attachments on a check that is voided.** *Decided in the first build:*
+   a void check's files are not sent. Voided after it was sent, its files
+   are in Reconcile already; voided before (a jam), the check goes with
+   "VOID" across it to explain the skipped number, and the invoice belongs
+   to the reprint, which carries the files to the new number.
 2. **Attaching after printing**, from the Checks screen, for the invoice that
    arrives later. Left out of the first version; it needs Reconcile to take a
    file for a check that was sent long ago, which the design already needs.

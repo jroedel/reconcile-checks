@@ -55,6 +55,33 @@
 {{end}}
 <p><a class="button quiet" href="/settings/printers/find">Add a printer</a></p>
 
+<h2 id="return-addresses">Return addresses</h2>
+{{if eq .Saved "return-address"}}<p class="notice ok" role="status">Saved.</p>{{end}}
+{{if eq .Saved "return-address-removed"}}<p class="notice ok" role="status">Removed.</p>{{end}}
+{{if eq .Saved "return-address-removed-default"}}<p class="notice ok" role="status">Removed. Envelopes now start with no return address.</p>{{end}}
+{{if eq .Saved "default"}}<p class="notice ok" role="status">Envelopes now start with {{.DefaultLabel}}.</p>{{end}}
+{{if eq .Saved "default-none"}}<p class="notice ok" role="status">Envelopes now start with no return address.</p>{{end}}
+{{if .Settings.ReturnAddresses}}
+<dl class="facts">
+{{range .Settings.ReturnAddresses}}<dt><a href="/settings/return-addresses/{{.ID}}">{{.Label}}</a></dt><dd>{{range $i, $l := .Lines}}{{if $i}}<br>{{end}}{{$l}}{{end}}<br>
+{{if eq .ID $.Data.Settings.DefaultReturnAddress}}<strong>Envelopes start with this one.</strong>{{else}}<form method="post" action="/settings/return-addresses/default" class="inline">
+<input type="hidden" name="form_token" value="{{$.FormToken}}">
+<input type="hidden" name="id" value="{{.ID}}">
+<button type="submit" class="link">Make default</button>
+</form>{{end}}</dd>
+{{end}}</dl>
+{{if .Settings.DefaultReturnAddress}}
+<form method="post" action="/settings/return-addresses/default" class="inline">
+<input type="hidden" name="form_token" value="{{$.FormToken}}">
+<input type="hidden" name="id" value="">
+<button type="submit" class="quiet">Use none by default</button>
+</form>
+{{else}}<p class="hint">Envelopes start with no return address, as the ones in use have it printed already. Choose one on the envelope step, or make one the default here.</p>{{end}}
+{{else}}
+<p>No return addresses. Envelopes print without one, as the ones in use have it printed already.</p>
+{{end}}
+<p><a class="button quiet" href="/settings/return-addresses/new">Add a return address</a></p>
+
 {{with .Updates}}
 <h2>Updates</h2>
 {{if eq $.Data.Saved "forgot"}}<p class="notice ok" role="status">This computer will install those versions again.</p>{{end}}

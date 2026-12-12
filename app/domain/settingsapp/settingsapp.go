@@ -81,6 +81,7 @@ func New(cfg Config) (*App, error) {
 		"find":        "templates/find.html",
 		"printer":     "templates/printer.html",
 		"account":     "templates/account.html",
+		"returnaddr":  "templates/returnaddress.html",
 		"calibrating": "templates/calibrating.html",
 		"job":         "templates/job.html",
 		"updating":    "templates/updating.html",
@@ -107,8 +108,12 @@ type settingsView struct {
 	Config   string
 	Data     string
 	Saved    string
-	Updated  bool // back from restarting into an update: this version
-	Updates  *updatesView
+
+	// DefaultLabel is the return address envelopes start with, by its label;
+	// empty for none.
+	DefaultLabel string
+	Updated      bool // back from restarting into an update: this version
+	Updates      *updatesView
 
 	Reconcile *reconcileView
 }
@@ -117,12 +122,18 @@ type settingsView struct {
 func (a *App) Settings(w http.ResponseWriter, r *http.Request) {
 	s, err := a.cfg.Settings.Settings()
 
-	a.cfg.Render.Render(w, r, http.StatusOK, "settings", settingsView{
+	v := settingsView{
 		Settings: s, Error: sentence(err), Config: a.cfg.ConfigFile, Data: a.cfg.DataDir, Saved: r.URL.Query().Get("saved"),
 		Updates:   a.updates(),
 		Updated:   a.cfg.Updates != nil && r.URL.Query().Get("updated") == a.cfg.Updates.Status().Version,
 		Reconcile: a.reconcile(r.Context(), s),
-	})
+	}
+
+	if i := slices.IndexFunc(s.ReturnAddresses, func(x settingsbus.ReturnAddress) bool { return x.ID == s.DefaultReturnAddress }); i >= 0 {
+		v.DefaultLabel = s.ReturnAddresses[i].Label
+	}
+
+	a.cfg.Render.Render(w, r, http.StatusOK, "settings", v)
 }
 
 // --- updates ------------------------------------------------------------------

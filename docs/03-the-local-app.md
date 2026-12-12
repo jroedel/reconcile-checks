@@ -154,8 +154,10 @@ page where the address is saved or forgotten
   list ([05](05-printing.md), "The envelope job");
 - the accounts this computer prints checks on, from those Reconcile offers,
   each with its stock and its printer;
-- the **return addresses** envelopes may carry: a list for the computer, with
-  one as the default or none (the usual, the envelopes have it printed);
+- the **return addresses** envelopes may carry: a list for the computer, each
+  added, changed or removed on its own page, with one as the default or none
+  (the usual: the envelopes have it printed). Making one the default is a
+  button on its row; removing the default leaves none, and the page says so;
 - signing in and out of Reconcile ([08](08-signing-in.md));
 - updates: the version, the last check, **Update now**, and any version
   this computer gave up on ([10](10-install-update-and-releases.md));

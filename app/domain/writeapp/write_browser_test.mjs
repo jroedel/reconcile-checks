@@ -281,3 +281,31 @@ test("files are picked, kept across an error, removed, and refused when they are
   const others = page.errors.filter((e) => !/status of 42[02]/.test(e));
   assert.deepEqual(others, [], "the page logged errors");
 });
+
+test("a return address is added in Settings, chosen on the envelope step, and drawn", { skip: skip() }, async () => {
+  await page.goto(`${server.base}/settings/return-addresses/new`);
+  await page.waitFor(`document.getElementById("lines")`);
+  page.errors.length = 0;
+
+  await fill("lines", "Organization A\n1 Example Rd.\nTown, ST 00000");
+  await page.evaluate(`document.querySelector("input[name=make_default]").click()`);
+  await page.click("form[action=\"/settings/return-addresses\"] button[type=submit]");
+
+  await page.waitFor(`location.pathname === "/settings" && document.body.textContent.includes("Envelopes start with this one.")`);
+
+  // The envelope step starts on the default, and the picture follows a change.
+  await page.goto(`${server.base}/envelope`);
+  await page.waitFor(`document.getElementById("return")`);
+  assert.equal(await page.evaluate(`document.getElementById("return").value`), "organization-a");
+  await page.waitFor(`document.getElementById("envelope-preview").src.startsWith("blob:") || document.getElementById("envelope-preview").complete`);
+
+  await fill("name", "Payee A Plumbing");
+  await fill("address", "100 Main St");
+  await page.waitFor(`document.getElementById("envelope-preview").src.startsWith("blob:") && !document.getElementById("envelope-preview").classList.contains("stale")`);
+
+  const drawn = await page.evaluate(`document.getElementById("envelope-preview").src`);
+  await page.evaluate(`(() => { const s = document.getElementById("return"); s.value = ""; s.dispatchEvent(new Event("change", { bubbles: true })); })()`);
+  await page.waitFor(`(() => { const i = document.getElementById("envelope-preview"); return i.src !== ${JSON.stringify(drawn)} && i.src.startsWith("blob:") && !i.classList.contains("stale"); })()`);
+
+  assert.deepEqual(page.errors, [], "the page logged errors");
+});

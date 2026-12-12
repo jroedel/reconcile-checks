@@ -647,7 +647,13 @@ func NewReturnAddressID(label string, among []ReturnAddress) string {
 
 	id := base
 
-	for n := 2; slices.ContainsFunc(among, func(r ReturnAddress) bool { return r.ID == id }); n++ {
+	// "new" and "default" are Settings' own addresses (settingsapp's
+	// routes), so no address may be called by either.
+	taken := func(id string) bool {
+		return id == "new" || id == "default" || slices.ContainsFunc(among, func(r ReturnAddress) bool { return r.ID == id })
+	}
+
+	for n := 2; taken(id); n++ {
 		id = fmt.Sprintf("%s-%d", base, n)
 	}
 

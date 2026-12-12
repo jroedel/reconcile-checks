@@ -19,7 +19,13 @@
 <dt>Reconcile</dt><dd>{{.Sending}}{{if .Check.Send.URL}} <a href="{{.Check.Send.URL}}">Open it in Reconcile</a>{{end}}</dd>
 {{if .Check.Send.Conflict}}<dt>Reconcile has instead</dt><dd>{{.Check.Send.Conflict}}</dd>{{end}}
 </dl>
-{{if .Check.Send.Refusal}}
+{{if .Files}}
+<h2>Files</h2>
+<ul class="files">{{range .Files}}
+<li><span class="file-name">{{.Name}}</span> <span class="hint">{{.Size}}, {{.State}}</span></li>{{end}}
+</ul>
+{{end}}
+{{if and .Check.Send.Refusal .Check.Send.SentAt.IsZero}}
 <p class="hint">When the paper says another number, correct it below, and it is sent again under that one. When Reconcile's refusal is about the account or your role on it, fix that in Reconcile, then use Send now on the Checks screen.</p>
 {{end}}
 

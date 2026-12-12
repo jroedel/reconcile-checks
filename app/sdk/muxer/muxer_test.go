@@ -1598,3 +1598,59 @@ func between(s, from, to string) string {
 
 	return v
 }
+
+// A check's files are shown where the check is: on its page with where each
+// one is, and on the Checks screen as a count and as "waiting for Reconcile".
+// Reconcile takes no files yet, so after the check is sent they wait.
+func TestTheChecksScreenShowsTheFiles(t *testing.T) {
+	t.Parallel()
+
+	f := setup(t)
+	f.account(t)
+	f.signIn(t)
+
+	a, _ := f.settings.Account("checking-a")
+	a.ReconcileID = "acc1"
+	if err := f.settings.SaveAccount(a, false); err != nil {
+		t.Fatal(err)
+	}
+
+	draft := checkbus.NewDraft()
+	pdf := []byte("%PDF-1.4\n% an invented invoice\n%%EOF\n")
+
+	if w := f.upload(draft, "Invoice 8812.pdf", pdf, true); w.Code != http.StatusOK {
+		t.Fatalf("a file: %d\n%s", w.Code, w.Body)
+	}
+
+	yes := check("1043")
+	yes["draft"] = []string{draft}
+	yes["answered"] = []string{"new-payee=payee a plumbing"}
+
+	if w := f.post(t, "/checks", yes); w.Code != http.StatusSeeOther {
+		t.Fatalf("printing: %d\n%s", w.Code, w.Body)
+	}
+
+	// Printed, not yet said to be: the check is not sent, so neither is the file.
+	if page := f.get(t, "/checks/checking-a/1043"); !strings.Contains(page, "Invoice 8812.pdf") ||
+		!strings.Contains(page, "waiting for the check to be sent") {
+		t.Errorf("the check's page before it is confirmed:\n%s", page)
+	}
+
+	f.post(t, "/checks/checking-a/1043/printed", url.Values{})
+	f.post(t, "/checks/send", url.Values{})
+
+	page := f.get(t, "/checks/checking-a/1043")
+	if !strings.Contains(page, "Invoice 8812.pdf") || !strings.Contains(page, "waiting for Reconcile") || strings.Contains(page, "refused") {
+		t.Errorf("the sent check's page:\n%s", page)
+	}
+
+	list := f.get(t, "/checks")
+	if !strings.Contains(list, "1 file, 0 sent") || !strings.Contains(list, "1 file waiting for Reconcile.") {
+		t.Errorf("the Checks screen:\n%s", list)
+	}
+
+	// The waiting file does not make its check one that waits.
+	if !strings.Contains(list, "Waiting for Reconcile (0)") {
+		t.Errorf("a check with a file waiting is counted as unsent:\n%s", list)
+	}
+}

@@ -275,6 +275,34 @@ func (b *Business) CheckAttachments(ctx context.Context, account string, number 
 	return b.store.FilesOf(ctx, account, number)
 }
 
+// FilesWaiting is how many files are kept and not yet taken by Reconcile, on
+// checks that are to send them (printed, taken by Reconcile, not void). It is
+// what the Checks screen says as "N files waiting for Reconcile", apart from
+// the checks waiting, which it never counts.
+func (b *Business) FilesWaiting(ctx context.Context) (int, error) {
+	queue, err := b.store.WithUnsentFiles(ctx)
+	if err != nil {
+		return 0, err
+	}
+
+	var n int
+
+	for _, c := range queue {
+		files, err := b.store.FilesOf(ctx, c.Account, c.Number)
+		if err != nil {
+			return 0, err
+		}
+
+		for _, f := range files {
+			if f.SentAt.IsZero() {
+				n++
+			}
+		}
+	}
+
+	return n, nil
+}
+
 // SweepDrafts deletes the drafts nobody has touched for DraftLife: those of
 // forms that were left open and never printed. Run at start.
 func (b *Business) SweepDrafts() error {

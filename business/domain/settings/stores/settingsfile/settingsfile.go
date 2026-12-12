@@ -15,6 +15,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/BurntSushi/toml"
@@ -34,8 +35,22 @@ var _ settingsbus.Storer = (*File)(nil)
 // The tables as TOML has them.
 type (
 	tables struct {
-		Printer []printer `toml:"printer"`
-		Account []account `toml:"account"`
+		Printer       []printer       `toml:"printer"`
+		Account       []account       `toml:"account"`
+		ReturnAddress []returnAddress `toml:"return_address"`
+	}
+
+	// returnAddress is one of the computer's return addresses; the
+	// default's ID is a top-level key beside the tables.
+	returnAddress struct {
+		ID    string `toml:"id"`
+		Label string `toml:"label"`
+		Lines string `toml:"lines"`
+	}
+
+	// head is the top-level keys this package reads.
+	head struct {
+		DefaultReturnAddress string `toml:"default_return_address"`
 	}
 
 	printer struct {
@@ -59,6 +74,8 @@ type (
 		Ceiling     string `toml:"ceiling,omitempty"`
 		ReconcileID string `toml:"reconcile_id,omitempty"`
 
+		// The return address used to belong to the account. It is only
+		// read, to be carried over (see Load); it is never written.
 		ReturnAddress         string `toml:"return_address,omitempty"`
 		EnvelopeReturnAddress bool   `toml:"envelope_return_address,omitempty"`
 	}
@@ -79,6 +96,12 @@ func (f *File) Load() (settingsbus.Settings, error) {
 	case errors.Is(err, fs.ErrNotExist):
 		return settingsbus.Settings{}, nil
 	case err != nil:
+		return settingsbus.Settings{}, fmt.Errorf("reading %s: %w", f.path, err)
+	}
+
+	var h head
+
+	if _, err := toml.DecodeFile(f.path, &h); err != nil {
 		return settingsbus.Settings{}, fmt.Errorf("reading %s: %w", f.path, err)
 	}
 
@@ -108,13 +131,56 @@ func (f *File) Load() (settingsbus.Settings, error) {
 			Stock: a.Stock, Printer: a.Printer,
 			Ceiling:     ceiling,
 			ReconcileID: a.ReconcileID,
-
-			ReturnAddress:         lines(a.ReturnAddress),
-			EnvelopeReturnAddress: a.EnvelopeReturnAddress,
 		})
 	}
 
+	s.ReturnAddresses, s.DefaultReturnAddress = returnAddresses(t, h)
+
 	return s, nil
+}
+
+// returnAddresses are the computer's return addresses and which is the
+// default.
+//
+// There is no migration tool, so the old shape is carried over here, on
+// every read, until the next save writes the new one: when the file has no
+// return address of its own yet, each account's old address becomes one
+// (labelled by its first line, since an account's name names a bank account
+// and not a sender; the same text on two accounts is one), and the default
+// is the address of the first account whose old tick-box was on. A file that
+// has both uses its own and ignores the old keys, which the next save drops.
+// The IDs are made the same way each read, so a read after a read agrees.
+func returnAddresses(t tables, h head) ([]settingsbus.ReturnAddress, string) {
+	var out []settingsbus.ReturnAddress
+
+	if len(t.ReturnAddress) > 0 {
+		for _, r := range t.ReturnAddress {
+			out = append(out, settingsbus.ReturnAddress{ID: r.ID, Label: r.Label, Lines: lines(r.Lines)})
+		}
+
+		return out, h.DefaultReturnAddress
+	}
+
+	var def string
+
+	for _, a := range t.Account {
+		l := lines(a.ReturnAddress)
+		if len(l) == 0 {
+			continue
+		}
+
+		i := slices.IndexFunc(out, func(r settingsbus.ReturnAddress) bool { return slices.Equal(r.Lines, l) })
+		if i < 0 {
+			out = append(out, settingsbus.ReturnAddress{ID: settingsbus.NewReturnAddressID(l[0], out), Label: l[0], Lines: l})
+			i = len(out) - 1
+		}
+
+		if def == "" && a.EnvelopeReturnAddress {
+			def = out[i].ID
+		}
+	}
+
+	return out, def
 }
 
 // header is the first lines of every file this package writes.
@@ -151,14 +217,22 @@ func (f *File) Save(s settingsbus.Settings) error {
 			Stock: a.Stock, Printer: a.Printer,
 			Ceiling:     a.Ceiling.Figures(),
 			ReconcileID: a.ReconcileID,
-
-			ReturnAddress:         strings.Join(a.ReturnAddress, "\n"),
-			EnvelopeReturnAddress: a.EnvelopeReturnAddress,
 		})
+	}
+
+	for _, r := range s.ReturnAddresses {
+		t.ReturnAddress = append(t.ReturnAddress, returnAddress{ID: r.ID, Label: r.Label, Lines: strings.Join(r.Lines, "\n")})
 	}
 
 	delete(all, "printer")
 	delete(all, "account")
+	delete(all, "return_address")
+
+	if s.DefaultReturnAddress != "" {
+		all["default_return_address"] = s.DefaultReturnAddress
+	} else {
+		delete(all, "default_return_address")
+	}
 
 	var b bytes.Buffer
 	b.WriteString(header)

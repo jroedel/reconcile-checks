@@ -497,7 +497,6 @@ type accountView struct {
 	New      bool
 	Account  settingsbus.Account
 	Ceiling  string
-	Return   string // the return address, one line a line, for its box
 	Stocks   []string
 	Printers []settingsbus.Printer
 	Error    string
@@ -588,7 +587,6 @@ func (a *App) account(w http.ResponseWriter, r *http.Request, status int, isNew 
 		New:      isNew,
 		Account:  acct,
 		Ceiling:  acct.Ceiling.Figures(),
-		Return:   strings.Join(acct.ReturnAddress, "\n"),
 		Stocks:   layoutbus.Names(),
 		Printers: s.Printers,
 		Error:    sentence(failed),
@@ -632,9 +630,6 @@ func parseAccount(r *http.Request) (settingsbus.Account, error) {
 		Printer: r.PostFormValue("printer"),
 
 		ReconcileID: strings.TrimSpace(r.PostFormValue("reconcile_id")),
-
-		ReturnAddress:         layoutbus.Lines(r.PostFormValue("return_address")),
-		EnvelopeReturnAddress: r.PostFormValue("envelope_return_address") == "1",
 	}
 
 	if c := strings.TrimSpace(r.PostFormValue("ceiling")); c != "" {

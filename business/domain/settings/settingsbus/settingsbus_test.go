@@ -347,11 +347,9 @@ func TestANewAccountIsOfferedAKeyFromItsName(t *testing.T) {
 	}
 }
 
-// An account's return address is kept, one line a line, with whether the
-// envelope step ticks it; it must fit the envelope; and a printer that
-// hasn't said how envelopes go in is given the M612's way.
-func TestAnAccountsReturnAddressAndAPrintersEnvelopeFeed(t *testing.T) {
-	b, path := setup(t, "")
+// A printer that hasn't said how envelopes go in is given the M612's way.
+func TestAPrintersEnvelopeFeed(t *testing.T) {
+	b, _ := setup(t, "")
 
 	p := printer
 	p.EnvelopeFeed = ""
@@ -367,40 +365,221 @@ func TestAnAccountsReturnAddressAndAPrintersEnvelopeFeed(t *testing.T) {
 	if got.EnvelopeFeed != settingsbus.DefaultEnvelopeFeed || got.Envelope().Turn != 1 || got.Envelope().Words != "face up, the stamp end in first" {
 		t.Errorf("a printer that hasn't said feeds envelopes %+v", got.Envelope())
 	}
+}
 
-	a := account()
-	a.ReturnAddress = []string{"Organization A", "1 Example Rd.", "Town, ST 00000"}
-	a.EnvelopeReturnAddress = true
-	if err := b.SaveAccount(a, true); err != nil {
-		t.Fatal(err)
-	}
+func lines(l ...string) []string { return l }
 
-	back, err := b.Account(a.Key)
+// Return addresses belong to the computer: each has an ID that is made once
+// and kept, a label that is its first line unless given, lines that fit the
+// envelope, and at most one is the default; removing that one leaves none.
+func TestReturnAddressesAreTheComputersWithOneDefault(t *testing.T) {
+	b, path := setup(t, "")
+
+	a, err := b.SaveReturnAddress(settingsbus.ReturnAddress{Lines: lines("Organization A", " 1 Example Rd. ", "", "Town, ST 00000")}, true)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if !reflect.DeepEqual(back.ReturnAddress, a.ReturnAddress) || !back.EnvelopeReturnAddress {
-		t.Errorf("the return address back is %q, ticked %v", back.ReturnAddress, back.EnvelopeReturnAddress)
+	if a.ID != "organization-a" || a.Label != "Organization A" || !reflect.DeepEqual(a.Lines, lines("Organization A", "1 Example Rd.", "Town, ST 00000")) {
+		t.Errorf("the first, as kept: %+v", a)
+	}
+
+	// A label of its own, and a second one with the same first line.
+	c, err := b.SaveReturnAddress(settingsbus.ReturnAddress{Label: "Parish office", Lines: lines("Organization A", "2 Example St.")}, false)
+	if err != nil || c.ID != "parish-office" {
+		t.Fatalf("the second: %+v, %v", c, err)
+	}
+
+	got, _ := b.Settings()
+	if got.DefaultReturnAddress != a.ID || len(got.ReturnAddresses) != 2 {
+		t.Errorf("the settings: default %q of %d", got.DefaultReturnAddress, len(got.ReturnAddresses))
+	}
+
+	// Editing keeps the ID, even when the label changes.
+	e, err := b.SaveReturnAddress(settingsbus.ReturnAddress{ID: c.ID, Label: "Rectory", Lines: c.Lines}, false)
+	if err != nil || e.ID != "parish-office" || e.Label != "Rectory" {
+		t.Errorf("after a rename: %+v, %v", e, err)
+	}
+
+	if _, err := b.ReturnAddress("parish-office"); err != nil {
+		t.Errorf("the renamed one is not found by its ID: %v", err)
+	}
+
+	// Two with one label would read the same in the menu.
+	_, err = b.SaveReturnAddress(settingsbus.ReturnAddress{Label: "rectory", Lines: lines("Somewhere")}, false)
+	if inv, ok := errors.AsType[settingsbus.Invalid](err); !ok || inv.Field != "label" {
+		t.Errorf("a repeated label: %v", err)
+	}
+
+	// Nothing to print, and too long for the envelope.
+	_, err = b.SaveReturnAddress(settingsbus.ReturnAddress{Lines: lines("  ", "")}, false)
+	if inv, ok := errors.AsType[settingsbus.Invalid](err); !ok || inv.Field != "lines" {
+		t.Errorf("no lines: %v", err)
+	}
+
+	_, err = b.SaveReturnAddress(settingsbus.ReturnAddress{Lines: lines(strings.Repeat("Organization ", 12))}, false)
+	if inv, ok := errors.AsType[settingsbus.Invalid](err); !ok || inv.Field != "lines" || !strings.Contains(inv.Sentence, "first line of the return address is too long") {
+		t.Errorf("a line too long for the envelope: %v", err)
+	}
+
+	// An ID that isn't there.
+	if _, err := b.SaveReturnAddress(settingsbus.ReturnAddress{ID: "nope", Lines: lines("X")}, false); !errors.Is(err, settingsbus.ErrNoReturnAddress) {
+		t.Errorf("saving one that isn't there: %v", err)
+	}
+
+	// The default is changed to another, and to none; it must exist.
+	if err := b.SetDefaultReturnAddress("parish-office"); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := b.SetDefaultReturnAddress("nope"); !errors.Is(err, settingsbus.ErrNoReturnAddress) {
+		t.Errorf("a default that isn't one: %v", err)
+	}
+
+	if err := b.SetDefaultReturnAddress(""); err != nil {
+		t.Fatal(err)
+	}
+
+	if got, _ := b.Settings(); got.DefaultReturnAddress != "" {
+		t.Errorf("none by default is %q", got.DefaultReturnAddress)
+	}
+
+	// Removing the default leaves none.
+	if err := b.SetDefaultReturnAddress(a.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := b.RemoveReturnAddress(a.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	got, _ = b.Settings()
+	if got.DefaultReturnAddress != "" || len(got.ReturnAddresses) != 1 {
+		t.Errorf("after removing the default: %q, %d left", got.DefaultReturnAddress, len(got.ReturnAddresses))
+	}
+
+	if err := b.RemoveReturnAddress(a.ID); !errors.Is(err, settingsbus.ErrNoReturnAddress) {
+		t.Errorf("removing one twice: %v", err)
 	}
 
 	file, _ := os.ReadFile(path)
-	if !strings.Contains(string(file), "envelope_return_address = true") || !strings.Contains(string(file), "Organization A") {
+	if !strings.Contains(string(file), "[[return_address]]") || !strings.Contains(string(file), `id = "parish-office"`) {
 		t.Errorf("the file has\n%s", file)
 	}
+}
 
-	// No return address: nothing to tick.
-	a.ReturnAddress = nil
-	if err := b.SaveAccount(a, false); err != nil {
+// The return addresses were once an account's. A file in that shape is read
+// as the new one, the same on every read, and the next save writes only the
+// new.
+func TestTheOldPerAccountReturnAddressIsCarriedOver(t *testing.T) {
+	old := `
+[[printer]]
+name = "Office M612"
+url = "ipps://printer.local/ipp/print"
+
+[[account]]
+key = "checking-a"
+name = "Checking A"
+last4 = "1234"
+stock = "walmart-voucher-top"
+printer = "Office M612"
+return_address = """
+Organization A
+1 Example Rd.
+Town, ST 00000"""
+envelope_return_address = true
+
+[[account]]
+key = "checking-b"
+name = "Checking B"
+last4 = "5678"
+stock = "walmart-voucher-top"
+printer = "Office M612"
+return_address = """
+Organization A
+1 Example Rd.
+Town, ST 00000"""
+
+[[account]]
+key = "checking-c"
+name = "Checking C"
+last4 = "9012"
+stock = "walmart-voucher-top"
+printer = "Office M612"
+return_address = """
+Organization C
+9 Sample Ave."""
+`
+	b, path := setup(t, old)
+
+	first, err := b.Settings()
+	if err != nil {
 		t.Fatal(err)
 	}
-	if back, _ := b.Account(a.Key); back.EnvelopeReturnAddress {
-		t.Error("an account with no return address prints one by default")
+
+	again, _ := b.Settings()
+	if !reflect.DeepEqual(first, again) {
+		t.Errorf("two reads differ:\n%+v\n%+v", first, again)
 	}
 
-	a.ReturnAddress = []string{strings.Repeat("Organization ", 12)}
-	err = b.SaveAccount(a, false)
-	if inv, ok := errors.AsType[settingsbus.Invalid](err); !ok || inv.Field != "return_address" || !strings.Contains(inv.Sentence, "first line of the return address is too long") {
-		t.Errorf("a return address too long for the envelope: %v", err)
+	if len(first.ReturnAddresses) != 2 || first.ReturnAddresses[0].ID != "organization-a" || first.ReturnAddresses[1].ID != "organization-c" ||
+		first.ReturnAddresses[0].Label != "Organization A" {
+		t.Fatalf("carried over: %+v", first.ReturnAddresses)
+	}
+
+	// The tick-box was on for the first account only.
+	if first.DefaultReturnAddress != "organization-a" {
+		t.Errorf("the default is %q", first.DefaultReturnAddress)
+	}
+
+	// Saving anything writes the new shape and drops the old keys.
+	if _, err := b.SaveReturnAddress(settingsbus.ReturnAddress{Label: "Rectory", Lines: lines("Rectory")}, false); err != nil {
+		t.Fatal(err)
+	}
+
+	file, _ := os.ReadFile(path)
+	if strings.Contains(string(file), "envelope_return_address") || strings.Count(string(file), "[[return_address]]") != 3 ||
+		!strings.Contains(string(file), `default_return_address = "organization-a"`) {
+		t.Errorf("after a save the file has\n%s", file)
+	}
+
+	after, _ := b.Settings()
+	if len(after.ReturnAddresses) != 3 || after.DefaultReturnAddress != "organization-a" {
+		t.Errorf("after the save: %+v, default %q", after.ReturnAddresses, after.DefaultReturnAddress)
+	}
+}
+
+// A file that has its own return addresses and stale per-account keys uses
+// its own; and a default that names none is none.
+func TestReturnAddressesOfItsOwnWinOverStaleKeys(t *testing.T) {
+	b, _ := setup(t, `
+default_return_address = "gone"
+
+[[account]]
+key = "checking-a"
+name = "Checking A"
+last4 = "1234"
+stock = "walmart-voucher-top"
+printer = "Office M612"
+return_address = "Old Address"
+envelope_return_address = true
+
+[[return_address]]
+id = "rectory"
+label = "Rectory"
+lines = "Rectory\n3 Sample Ln."
+`)
+
+	s, err := b.Settings()
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if len(s.ReturnAddresses) != 1 || s.ReturnAddresses[0].ID != "rectory" || !reflect.DeepEqual(s.ReturnAddresses[0].Lines, lines("Rectory", "3 Sample Ln.")) {
+		t.Errorf("its own addresses: %+v", s.ReturnAddresses)
+	}
+
+	if s.DefaultReturnAddress != "" {
+		t.Errorf("a default that names none is %q", s.DefaultReturnAddress)
 	}
 }

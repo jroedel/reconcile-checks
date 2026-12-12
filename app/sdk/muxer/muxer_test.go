@@ -1256,9 +1256,14 @@ func TestAnEnvelopeAfterACheck(t *testing.T) {
 		t.Errorf("a blank envelope, as Print an envelope opens: %d %s", w.Code, w.Body)
 	}
 
-	if w := f.do(req{method: "GET", path: "/envelope.png?account=checking-a&address=Payee+A&return=1", session: true}); w.Code != http.StatusUnprocessableEntity ||
-		!strings.Contains(w.Body.String(), "Checking A has no return address") {
-		t.Errorf("a return address the account hasn't got: %d %s", w.Code, w.Body)
+	if w := f.do(req{method: "GET", path: "/envelope.png?address=Payee+A&return=gone", session: true}); w.Code != http.StatusUnprocessableEntity ||
+		!strings.Contains(w.Body.String(), "That return address was removed. Choose another.") {
+		t.Errorf("a return address that isn't there: %d %s", w.Code, w.Body)
+	}
+
+	// With none saved there is no menu, and a line saying where to add one.
+	if page := f.get(t, "/checks/checking-a/1043/envelope"); strings.Contains(page, `name="return"`) || !strings.Contains(page, `add one in Settings`) {
+		t.Errorf("the envelope step with no return address saved:\n%s", page)
 	}
 
 	// The Checks screen offers it for a printed check.
@@ -1701,5 +1706,102 @@ func TestTheFilesGoToReconcileAndTheChecksScreenShowsThem(t *testing.T) {
 	// A waiting file never makes its check one that waits.
 	if list := f.get(t, "/checks"); !strings.Contains(list, "Waiting for Reconcile (0)") {
 		t.Errorf("a check with a file waiting is counted as unsent:\n%s", list)
+	}
+}
+
+// The return address is chosen on the envelope step from the computer's
+// list: the menu starts on the default (none when there is none), the
+// preview and the job follow the choice, and one removed since the page was
+// drawn is refused in a sentence.
+func TestTheReturnAddressIsChosenOnTheEnvelopeStep(t *testing.T) {
+	t.Parallel()
+
+	f := setup(t)
+	f.account(t)
+
+	office, err := f.settings.SaveReturnAddress(settingsbus.ReturnAddress{Lines: []string{"Organization A", "1 Example Rd.", "Town, ST 00000"}}, true)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	rectory, err := f.settings.SaveReturnAddress(settingsbus.ReturnAddress{Label: "Rectory", Lines: []string{"Rectory", "2 Sample Ln."}}, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	yes := check("1043")
+	yes["answered"] = []string{"new-payee=payee a plumbing"}
+
+	if w := f.post(t, "/checks", yes); w.Code != http.StatusSeeOther {
+		t.Fatalf("printing: %d\n%s", w.Code, w.Body)
+	}
+
+	f.post(t, "/checks/checking-a/1043/printed", url.Values{})
+
+	// The menu: none first, then each by its label, on the default.
+	page := f.get(t, "/checks/checking-a/1043/envelope")
+	for _, want := range []string{
+		`<select id="return" name="return"`,
+		`<option value="">None (the envelope has it printed)</option>`,
+		`<option value="` + office.ID + `" selected>Organization A</option>`,
+		`<option value="` + rectory.ID + `">Rectory</option>`,
+	} {
+		if !strings.Contains(page, want) {
+			t.Errorf("the envelope step lacks %q:\n%s", want, page)
+		}
+	}
+
+	// The preview follows the choice.
+	for _, id := range []string{"", office.ID, rectory.ID} {
+		if w := f.do(req{method: "GET", path: "/envelope.png?address=Payee+A&return=" + id, session: true}); w.Code != http.StatusOK {
+			t.Errorf("the preview with %q: %d %s", id, w.Code, w.Body)
+		}
+	}
+
+	// Printed with none, then with the Rectory's: the jobs differ.
+	envelope := func(ret string) []byte {
+		t.Helper()
+
+		before := len(f.printer.Printed())
+		form := url.Values{"name": {"Payee A Plumbing"}, "address": {"100 Main St"}, "tray": {"1"}, "return": {ret}}
+
+		w := f.post(t, "/checks/checking-a/1043/envelope", form)
+		if w.Code != http.StatusSeeOther {
+			t.Fatalf("printing the envelope with %q: %d\n%s", ret, w.Code, w.Body)
+		}
+
+		if ret != "" && !strings.Contains(w.Header().Get("Location"), "return="+ret) {
+			t.Errorf("the redirect doesn't carry the choice: %q", w.Header().Get("Location"))
+		}
+
+		jobs := f.printer.Printed()
+		if len(jobs) != before+1 {
+			t.Fatalf("the printer got %d jobs", len(jobs))
+		}
+
+		return jobs[before].Document
+	}
+
+	plain, withRectory := envelope(""), envelope(rectory.ID)
+	if bytes.Equal(plain, withRectory) {
+		t.Error("an envelope printed with a return address is the one printed without")
+	}
+
+	// Back on the page after printing, the choice stands, for Print it again.
+	if page := f.get(t, "/checks/checking-a/1043/envelope?printer=Office&job=2&return="+rectory.ID); !strings.Contains(page, `<option value="`+rectory.ID+`" selected>`) {
+		t.Errorf("the choice isn't kept after printing:\n%s", page)
+	}
+
+	// One removed since the page was drawn: said, and nothing printed.
+	if err := f.settings.RemoveReturnAddress(rectory.ID); err != nil {
+		t.Fatal(err)
+	}
+
+	before := len(f.printer.Printed())
+	form := url.Values{"name": {"Payee A Plumbing"}, "address": {"100 Main St"}, "tray": {"1"}, "return": {rectory.ID}}
+
+	if w := f.post(t, "/checks/checking-a/1043/envelope", form); w.Code != http.StatusUnprocessableEntity ||
+		!strings.Contains(w.Body.String(), "That return address was removed. Choose another.") || len(f.printer.Printed()) != before {
+		t.Errorf("an envelope with a removed return address: %d\n%s", w.Code, w.Body)
 	}
 }

@@ -175,9 +175,8 @@ const envelopeDPI = 100
 // Envelope answers GET /envelope.png: the envelope as it will print, wide,
 // as it is read.
 //
-//	account   the account's key: its return address
 //	address   the address block, one line a line
-//	return    1 to print the account's return address
+//	return    the ID of the return address to print; none if empty
 func (a *App) Envelope(w http.ResponseWriter, r *http.Request) {
 	if a.cfg.Envelopes == nil {
 		http.NotFound(w, r)
@@ -186,7 +185,7 @@ func (a *App) Envelope(w http.ResponseWriter, r *http.Request) {
 
 	q := r.URL.Query()
 
-	d, err := a.cfg.Envelopes.Preview(q.Get("account"), layoutbus.Lines(q.Get("address")), q.Get("return") == "1")
+	d, err := a.cfg.Envelopes.Preview(layoutbus.Lines(q.Get("address")), q.Get("return"))
 	if err != nil {
 		if inv, ok := errors.AsType[envelopebus.Invalid](err); ok {
 			refuse(w, inv.Sentence)

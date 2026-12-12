@@ -38,7 +38,7 @@
 <select id="account" name="account"{{if eq .Field "account"}} aria-invalid="true"{{end}}>
 {{range .Accounts}}<option value="{{.Key}}"{{if eq .Key $.Data.Draft.Account.Key}} selected{{end}}>{{.Name}} (ending {{.Last4}})</option>{{end}}
 </select>
-<p class="hint">Its printer, and its return address when one is asked for.</p>
+<p class="hint">Its printer.</p>
 </div>
 {{else}}
 <input type="hidden" name="account" value="{{.Draft.Account.Key}}">
@@ -57,11 +57,17 @@
 <p class="hint">{{if .Draft.Kept}}The address last printed to {{.Draft.Name}}. {{end}}Up to four lines below the name. Printing keeps it for the next envelope to {{if .Alone}}them{{else}}{{.Draft.Check.Payee}}{{end}}.</p>
 </div>
 
-{{if .Draft.Account.ReturnAddress}}
+{{if .ReturnAddresses}}
 <div class="field">
-<label><input type="checkbox" name="return" value="1"{{if .Return}} checked{{end}}{{if eq .Field "return"}} aria-invalid="true"{{end}}> Print the return address</label>
-<p class="hint">Only on a plain envelope: the envelopes in use have it printed already.</p>
+<label for="return">Return address</label>
+<select id="return" name="return"{{if eq .Field "return"}} aria-invalid="true" autofocus{{end}} aria-describedby="return-hint">
+<option value="">None (the envelope has it printed)</option>
+{{range .ReturnAddresses}}<option value="{{.ID}}"{{if eq .ID $.Data.Return}} selected{{end}}>{{.Label}}</option>{{end}}
+</select>
+<p class="hint" id="return-hint">Only on a plain envelope: the envelopes in use have it printed already.</p>
 </div>
+{{else}}
+<p class="hint">To print a return address on plain envelopes, <a href="/settings#return-addresses">add one in Settings</a>.</p>
 {{end}}
 
 <div class="field">

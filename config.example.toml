@@ -59,8 +59,14 @@
 # printer    = "Office M612"             # a [[printer]]'s name: its tray, feed and offset are used
 # ceiling    = "10,000.00"               # above it, an amount is asked about again
 # reconcile_id = "…"                     # Reconcile's id for it, chosen in Settings once signed in
-# return_address = """
+
+# The return addresses an envelope may carry belong to the computer, not to an account. None is printed
+# unless one is chosen on the envelope step: the envelopes in use have it printed already.
+# default_return_address = "organization-a"   # the id of the one an envelope starts with; left out for none
+# [[return_address]]
+# id    = "organization-a"             # made from the label when it is added, and never changed
+# label = "Organization A"             # what Settings and the envelope step call it
+# lines = """
 # Organization A
 # 1 Example Rd.
-# Town, ST 00000"""                     # printed on an envelope when asked for, up to four lines
-# envelope_return_address = false        # whether the envelope step ticks it: off, the envelopes have it printed
+# Town, ST 00000"""                    # up to four lines, the first in small capitals

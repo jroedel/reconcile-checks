@@ -40,10 +40,13 @@ type envelopeView struct {
 	Notice  string // what became of the check, when the page follows Yes
 	Name    string
 	Address string // the lines after the name, one a line
-	Return  bool   // the return-address box
-	Field   string
-	Error   string
-	Preview template.URL
+	Return  string // the return address chosen: an ID, empty for none
+
+	// ReturnAddresses are the computer's, for the menu; none, no menu.
+	ReturnAddresses []settingsbus.ReturnAddress
+	Field           string
+	Error           string
+	Preview         template.URL
 
 	// After Print envelope: the job, followed as a check's is.
 	Printed   bool
@@ -86,6 +89,7 @@ func (a *App) Envelope(w http.ResponseWriter, r *http.Request) {
 //	account   whose printer and return address; the one used last by default
 //	payee     who it is to, with their kept address (from Payees)
 //	address   the lines after the name, kept when the account is changed
+//	return    the return address chosen, kept likewise
 //	printer, job, return, uncertain   after Print envelope, as above
 func (a *App) EnvelopeAlone(w http.ResponseWriter, r *http.Request) {
 	q := r.URL.Query()
@@ -105,6 +109,12 @@ func (a *App) EnvelopeAlone(w http.ResponseWriter, r *http.Request) {
 	v := newView(d)
 	v.Alone = true
 
+	// The choice is kept when the account is changed: the account picks the
+	// printer, not the return address.
+	if q.Has("return") {
+		v.Return = q.Get("return")
+	}
+
 	if address, ok := q["address"]; ok {
 		v.Address = strings.Join(layoutbus.Lines(strings.Join(address, "\n")), "\n")
 	}
@@ -114,7 +124,7 @@ func (a *App) EnvelopeAlone(w http.ResponseWriter, r *http.Request) {
 
 // newView is the page for a draft, before anything is posted.
 func newView(d envelopebus.Draft) envelopeView {
-	return envelopeView{Draft: d, Name: d.Name, Address: strings.Join(d.Address, "\n"), Return: d.Return}
+	return envelopeView{Draft: d, Name: d.Name, Address: strings.Join(d.Address, "\n"), Return: d.ReturnID}
 }
 
 // printedView adds, after Print envelope, the job and its state.
@@ -128,7 +138,7 @@ func (a *App) printedView(r *http.Request, v envelopeView) envelopeView {
 
 	v.Printed, v.Uncertain = true, q.Get("uncertain") != ""
 	v.Sent = printbus.Sent{Printer: q.Get("printer"), Job: job}
-	v.Return = q.Get("return") == "1"
+	v.Return = q.Get("return")
 
 	if v.Sent.Job > 0 {
 		ctx, cancel := context.WithTimeout(r.Context(), 5*time.Second)
@@ -191,14 +201,14 @@ func (a *App) printEnvelope(w http.ResponseWriter, r *http.Request, d envelopebu
 		Number:    d.Check.Number,
 		Name:      r.PostFormValue("name"),
 		Address:   layoutbus.Lines(r.PostFormValue("address")),
-		Return:    r.PostFormValue("return") == "1",
+		ReturnID:  r.PostFormValue("return"),
 		TrayReady: r.PostFormValue("tray") == "1",
 	}
 	if alone {
 		req.Account = r.PostFormValue("account")
 	}
 
-	v := envelopeView{Draft: d, Alone: alone, Name: req.Name, Address: r.PostFormValue("address"), Return: req.Return}
+	v := envelopeView{Draft: d, Alone: alone, Name: req.Name, Address: r.PostFormValue("address"), Return: req.ReturnID}
 
 	sent, err := a.cfg.Envelopes.Print(r.Context(), req)
 	if err != nil {
@@ -219,8 +229,8 @@ func (a *App) printEnvelope(w http.ResponseWriter, r *http.Request, d envelopebu
 	}
 
 	q := url.Values{"printer": {sent.Printer}, "job": {strconv.Itoa(sent.Job)}}
-	if req.Return {
-		q.Set("return", "1")
+	if req.ReturnID != "" {
+		q.Set("return", req.ReturnID)
 	}
 
 	where := fmt.Sprintf("/checks/%s/%d/envelope", url.PathEscape(d.Account.Key), d.Check.Number)
@@ -239,6 +249,10 @@ func (a *App) printEnvelope(w http.ResponseWriter, r *http.Request, d envelopebu
 func (a *App) envelope(w http.ResponseWriter, r *http.Request, status int, v envelopeView) {
 	ctx := r.Context()
 	acct := v.Draft.Account.Key
+
+	if all, err := a.cfg.Settings.Settings(); err == nil {
+		v.ReturnAddresses = all.ReturnAddresses
+	}
 
 	next := url.Values{"account": {acct}}
 	if v.Printed {
@@ -269,8 +283,8 @@ func (a *App) envelope(w http.ResponseWriter, r *http.Request, status int, v env
 
 	to := envelopebus.To(v.Name, strings.Split(v.Address, "\n"))
 	pq := url.Values{"account": {acct}, "address": {strings.Join(to, "\n")}}
-	if v.Return {
-		pq.Set("return", "1")
+	if v.Return != "" {
+		pq.Set("return", v.Return)
 	}
 	v.Preview = template.URL("/envelope.png?" + pq.Encode())
 

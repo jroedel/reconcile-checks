@@ -196,7 +196,7 @@ top-left corner as it is read:
 | Block | Where | Printed as |
 |---|---|---|
 | The address | Its left edge about 4 in (102 mm) from the left; its lines between 2¾ in and ⅝ in above the bottom edge, and at least ½ in from the right | Up to five lines, left-aligned, 12 pt, shrinking to no less than 10 pt before a line is refused with how many characters fit |
-| The return address, only when asked for | 12 mm from the left, its first baseline 15 mm from the top | Up to four lines of the account's return address: the first in small capitals, the rest as written, 10 pt, shrinking to no less than 8 |
+| The return address, only when asked for | 12 mm from the left, its first baseline 15 mm from the top | Up to four lines of the return address chosen: the first in small capitals, the rest as written, 10 pt, shrinking to no less than 8 |
 
 Tried on a real envelope on 2026-12-02 ([05](05-printing.md), "The envelope
 job"): the address's left edge 102 mm from the envelope's left, its first
@@ -224,8 +224,8 @@ check sheet from the same tray, and an envelope is fed differently. If the
 first envelope comes out visibly off, the layout's positions are moved, not
 an offset added.
 
-**The return address lives in the config**, per account, with whether to
-print it by default ([02](02-architecture.md), "The config"). It is never in
+**The return addresses live in the config**, a list for the computer with
+one as the default or none ([02](02-architecture.md), "The config"). It is never in
 the repository, and neither is a photograph of the envelope: the layout
 describes the envelope in millimetres, like the stock.
 

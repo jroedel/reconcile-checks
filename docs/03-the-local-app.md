@@ -153,8 +153,9 @@ page where the address is saved or forgotten
   Reconcile. Beside the checks' feed, the **envelope feed**, from a short
   list ([05](05-printing.md), "The envelope job");
 - the accounts this computer prints checks on, from those Reconcile offers,
-  each with its stock and its printer, and its **return address** for
-  envelopes with whether to print it by default (off);
+  each with its stock and its printer;
+- the **return addresses** envelopes may carry: a list for the computer, with
+  one as the default or none (the usual, the envelopes have it printed);
 - signing in and out of Reconcile ([08](08-signing-in.md));
 - updates: the version, the last check, **Update now**, and any version
   this computer gave up on ([10](10-install-update-and-releases.md));

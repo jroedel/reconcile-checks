@@ -110,13 +110,25 @@ type Account struct {
 	// computer prints for"). Empty for an account not linked to Reconcile;
 	// checks are kept under Key either way.
 	ReconcileID string
+}
 
-	// ReturnAddress is printed on an envelope when asked for, its lines
-	// as typed; and EnvelopeReturnAddress is whether that box starts
-	// ticked. Off by default: the envelopes in use have it printed
-	// (docs/06, "The envelope").
-	ReturnAddress         []string
-	EnvelopeReturnAddress bool
+// ReturnAddress is a return address that can be printed on an envelope: the
+// computer's, not an account's, so that any account's envelope may use any
+// of them (docs/06, "The envelope"). The envelopes in use have one printed
+// already, so none is printed unless one is chosen.
+type ReturnAddress struct {
+	// ID names it in the config and in the envelope page's address. It is
+	// the slug of the label when it was made and never changes after, so a
+	// default, or a page already open, survives a rename.
+	ID string
+
+	// Label is what Settings and the envelope's menu call it. Left empty
+	// when saved, it is the address's first line, and is kept as that.
+	Label string
+
+	// Lines are the address as typed, up to four, the first of them printed
+	// in small capitals (docs/04, "The envelope").
+	Lines []string
 }
 
 // Envelope is the one envelope there is, the #10 (docs/04, "The
@@ -135,6 +147,13 @@ const DefaultFeed = "face up, stubs in first"
 type Settings struct {
 	Printers []Printer
 	Accounts []Account
+
+	// ReturnAddresses are the ones that can be printed on an envelope, and
+	// DefaultReturnAddress the ID of the one an envelope starts with: empty
+	// for none, which is a choice and not a gap, since the envelopes in use
+	// have it printed.
+	ReturnAddresses      []ReturnAddress
+	DefaultReturnAddress string
 }
 
 // Storer keeps the settings (stores/settingsfile).
@@ -151,10 +170,12 @@ type Invalid struct {
 
 func (e Invalid) Error() string { return e.Sentence }
 
-// ErrNoPrinter and ErrNoAccount are a name or key this computer doesn't have.
+// ErrNoPrinter, ErrNoAccount and ErrNoReturnAddress are a name, key or id
+// this computer doesn't have.
 var (
-	ErrNoPrinter = errors.New("there is no printer by that name in Settings")
-	ErrNoAccount = errors.New("that account is not one this computer prints for; add it in Settings")
+	ErrNoPrinter       = errors.New("there is no printer by that name in Settings")
+	ErrNoAccount       = errors.New("that account is not one this computer prints for; add it in Settings")
+	ErrNoReturnAddress = errors.New("that return address was removed; choose another")
 )
 
 // Business is the settings' rules.
@@ -183,6 +204,11 @@ func (b *Business) load() (Settings, error) {
 
 	for i := range s.Printers {
 		withDefaults(&s.Printers[i])
+	}
+
+	// A default that names no address (the file edited by hand) is none.
+	if !slices.ContainsFunc(s.ReturnAddresses, func(r ReturnAddress) bool { return r.ID == s.DefaultReturnAddress }) {
+		s.DefaultReturnAddress = ""
 	}
 
 	return s, nil
@@ -364,21 +390,6 @@ func (b *Business) SaveAccount(a Account, isNew bool) error {
 		return Invalid{Field: "stock", Sentence: "Choose the check stock."}
 	}
 
-	// The return address must fit the envelope it is printed on, said now
-	// rather than when an envelope is printed.
-	if len(a.ReturnAddress) > 0 {
-		e, err := layoutbus.LoadEnvelope(Envelope)
-		if err != nil {
-			return err
-		}
-
-		if _, err := e.Paper(nil, a.ReturnAddress); err != nil {
-			return Invalid{Field: "return_address", Sentence: err.Error()}
-		}
-	} else {
-		a.EnvelopeReturnAddress = false
-	}
-
 	b.mu.Lock()
 	defer b.mu.Unlock()
 
@@ -472,4 +483,173 @@ func abs(f float64) float64 {
 	}
 
 	return f
+}
+
+// ReturnAddress is one return address.
+func (b *Business) ReturnAddress(id string) (ReturnAddress, error) {
+	s, err := b.load()
+	if err != nil {
+		return ReturnAddress{}, err
+	}
+
+	i := slices.IndexFunc(s.ReturnAddresses, func(r ReturnAddress) bool { return r.ID == id })
+	if i < 0 {
+		return ReturnAddress{}, ErrNoReturnAddress
+	}
+
+	return s.ReturnAddresses[i], nil
+}
+
+// MaxReturnLines is how many lines a return address may have: the envelope's
+// own limit, which the layout says when one is too many.
+const MaxReturnLines = 4
+
+// SaveReturnAddress adds a return address (r.ID empty) or replaces the one
+// with that ID, and answers it as kept: with its ID, and its label made from
+// the first line when none was given. makeDefault makes it the one
+// envelopes start with.
+func (b *Business) SaveReturnAddress(r ReturnAddress, makeDefault bool) (ReturnAddress, error) {
+	r.Label = strings.TrimSpace(r.Label)
+
+	var lines []string
+
+	for _, l := range r.Lines {
+		if l = strings.TrimSpace(l); l != "" {
+			lines = append(lines, l)
+		}
+	}
+
+	r.Lines = lines
+
+	if len(r.Lines) == 0 {
+		return ReturnAddress{}, Invalid{Field: "lines", Sentence: "Type the return address, up to four lines."}
+	}
+
+	// It must fit the envelope it is printed on, said now rather than when
+	// an envelope is printed.
+	e, err := layoutbus.LoadEnvelope(Envelope)
+	if err != nil {
+		return ReturnAddress{}, err
+	}
+
+	if _, err := e.Paper(nil, r.Lines); err != nil {
+		return ReturnAddress{}, Invalid{Field: "lines", Sentence: err.Error()}
+	}
+
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	s, err := b.load()
+	if err != nil {
+		return ReturnAddress{}, err
+	}
+
+	at := -1
+
+	if r.ID != "" {
+		if at = slices.IndexFunc(s.ReturnAddresses, func(x ReturnAddress) bool { return x.ID == r.ID }); at < 0 {
+			return ReturnAddress{}, ErrNoReturnAddress
+		}
+	}
+
+	if r.Label == "" {
+		r.Label = r.Lines[0]
+	}
+
+	// Two with one label would be two lines of the menu that read the same.
+	if i := slices.IndexFunc(s.ReturnAddresses, func(x ReturnAddress) bool {
+		return strings.EqualFold(x.Label, r.Label) && x.ID != r.ID
+	}); i >= 0 {
+		return ReturnAddress{}, Invalid{Field: "label", Sentence: fmt.Sprintf("There is already a return address called %s. Give this one another name.", s.ReturnAddresses[i].Label)}
+	}
+
+	if at < 0 {
+		r.ID = NewReturnAddressID(r.Label, s.ReturnAddresses)
+		s.ReturnAddresses = append(s.ReturnAddresses, r)
+	} else {
+		s.ReturnAddresses[at] = r
+	}
+
+	if makeDefault {
+		s.DefaultReturnAddress = r.ID
+	}
+
+	return r, b.store.Save(s)
+}
+
+// RemoveReturnAddress removes one. Removing the default leaves none.
+func (b *Business) RemoveReturnAddress(id string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	s, err := b.load()
+	if err != nil {
+		return err
+	}
+
+	n := len(s.ReturnAddresses)
+	s.ReturnAddresses = slices.DeleteFunc(s.ReturnAddresses, func(r ReturnAddress) bool { return r.ID == id })
+
+	if len(s.ReturnAddresses) == n {
+		return ErrNoReturnAddress
+	}
+
+	if s.DefaultReturnAddress == id {
+		s.DefaultReturnAddress = ""
+	}
+
+	return b.store.Save(s)
+}
+
+// SetDefaultReturnAddress makes the one envelopes start with; empty for
+// none.
+func (b *Business) SetDefaultReturnAddress(id string) error {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	s, err := b.load()
+	if err != nil {
+		return err
+	}
+
+	if id != "" && !slices.ContainsFunc(s.ReturnAddresses, func(r ReturnAddress) bool { return r.ID == id }) {
+		return ErrNoReturnAddress
+	}
+
+	s.DefaultReturnAddress = id
+
+	return b.store.Save(s)
+}
+
+// NewReturnAddressID is the ID for a return address called label among
+// those already there: its slug, with a number after it when that is taken.
+// It is deterministic, because the file's migration makes IDs on every read
+// until the first save, and an ID that differed between reads would lose a
+// default.
+func NewReturnAddressID(label string, among []ReturnAddress) string {
+	var slug strings.Builder
+
+	for _, r := range strings.ToLower(label) {
+		switch {
+		case r >= 'a' && r <= 'z', r >= '0' && r <= '9':
+			slug.WriteRune(r)
+		case slug.Len() > 0 && !strings.HasSuffix(slug.String(), "-"):
+			slug.WriteByte('-')
+		}
+	}
+
+	base := cmp.Or(strings.Trim(slug.String(), "-"), "address")
+
+	// Long labels make long IDs in a URL; the start of one is enough.
+	if len(base) > 40 {
+		base = strings.TrimRight(base[:40], "-")
+	}
+
+	id := base
+
+	for n := 2; slices.ContainsFunc(among, func(r ReturnAddress) bool { return r.ID == id }); n++ {
+		id = fmt.Sprintf("%s-%d", base, n)
+	}
+
+	return id
 }

@@ -234,7 +234,7 @@ size is added when another envelope is bought, not before.
 │ │ 100 Main St                         │ │  └──────────────────────────────────┘  │
 │ │ Town ST 00000                       │ │      what will be printed, live        │
 │ └─────────────────────────────────────┘ │                                        │
-│ [ ] Print the return address            │   ┌─ tray 1 ──────────┐                │
+│ Return address: [ None ▾ ]              │   ┌─ tray 1 ──────────┐                │
 │                                         │   │  ▭ face up,       │  how to put    │
 │ Take the checks out of tray 1 and put   │   │    flap …         │  it in         │
 │ in one #10 envelope.                    │   └───────────────────┘                │
@@ -249,14 +249,19 @@ size is added when another envelope is bought, not before.
   time or empty the first. Each line must fit the envelope's address block;
   one that doesn't is refused with how many characters fit, as a long
   payee is.
-- **Print the return address**, off unless the account's setting says
-  otherwise (Settings, [03](03-the-local-app.md)). The envelopes in use have
-  it printed already; the box is for a plain one.
+- **Return address**, a menu: *None (the envelope has it printed)*, then
+  each of the computer's return addresses by its label (Settings,
+  [03](03-the-local-app.md)). It starts on the default, which is none unless
+  one was made the default. The envelopes in use have it printed already;
+  the menu is for a plain one. With no return address saved there is no
+  menu, only a line saying where to add one. One removed since the page was
+  drawn is refused with "That return address was removed. Choose another."
+  and nothing is printed.
 - **What will be printed**: a live preview of the envelope, drawn by the
   same code as the PDF, as the check's preview is ([02](02-architecture.md),
   "Rendering"). It shows only what the program will put on the envelope: a
   return address printed on the envelope beforehand is not drawn, because
-  the program doesn't know it; with the box ticked, the account's is.
+  the program doesn't know it; with one chosen, that one is drawn.
 - **How to put it in**: a picture of tray 1 with an envelope in it: which
   side faces up, where the flap is, which edge goes in first. It is drawn
   for the printer's envelope feed ([05](05-printing.md), "The envelope
@@ -301,10 +306,10 @@ paying them. It opens blank, the picture a blank envelope.
   with an address kept brings the name as it was last printed and that
   address, into an Address box left empty.
 - **The account**, chosen only when this computer prints for more than one:
-  its printer, and its return address when one is asked for. The one used
+  its printer. The one used
   last is the default, as on the form. Changing it opens the page on that
   account with what was typed.
-- The return-address box, the tray box, the picture of the tray and **Print
+- The return-address menu (kept when the account is changed), the tray box, the picture of the tray and **Print
   it again** are the envelope step's. The job is named *Envelope*, with no
   number, and is followed at its own address.
 - **The address is kept under the name**, a payee or not, so the next

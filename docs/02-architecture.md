@@ -161,12 +161,25 @@ last4   = "1234"
 ceiling = "10000.00"     # above it, an amount is asked about again (04)
 stock   = "walmart-voucher-top"   # which layout: the account's paper
 printer = "Office M612"           # the tray, the feed and the offset are its
-return_address = """
+
+default_return_address = "organization-a"   # which an envelope starts with; absent: none, the envelopes have it printed (06)
+
+[[return_address]]               # the computer's, not an account's: any envelope may use any
+id    = "organization-a"         # made from the label when added; never changes
+label = "Organization A"
+lines = """
 Organization A
 1 Example Rd.
-Example City, ST 00000"""               # for an envelope, when asked for (04)
-envelope_return_address = false   # the box's default: off, the envelopes have it printed (06)
+Example City, ST 00000"""        # up to four lines (04)
 ```
+
+**Return addresses were once an account's** (`return_address` and
+`envelope_return_address` on `[[account]]`). With no migration tool, the
+file's reader carries them over on every read until the next save writes the
+new shape: each account's address becomes one entry, labelled by its first
+line (the same text on two accounts is one), and the default is the address
+of the first account whose old box was ticked. The old keys are not written
+again, so an older release reading the file sees no return addresses.
 
 The real file holds no account or routing number, because the program needs
 none ([04](04-stock-and-layout.md), "Account numbers").

@@ -1,6 +1,6 @@
 // The envelope page, live (docs/06-writing-a-check.md, "The envelope"): the
 // picture of what will be printed drawn again a moment after the name, the
-// address or the return-address box changes, with the sentence saying what
+// address or the return address chosen changes, with the sentence saying what
 // doesn't fit. On its own (data-alone), the name also completes from the
 // payees, says whether the program knows it, and brings the address kept
 // for it into an address box left empty; and another account is opened
@@ -27,7 +27,7 @@ if (form && img) {
   async function redraw() {
     const to = [name.value, address.value].join("\n");
     const q = new URLSearchParams({ account: account(), address: to });
-    if (form.elements.return?.checked) q.set("return", "1");
+    if (form.elements.return?.value) q.set("return", form.elements.return.value);
 
     const mine = ++drawing;
     img.classList.add("stale");
@@ -87,10 +87,11 @@ if (form && img) {
     name.addEventListener("input", debounce(() => complete().catch(() => {}), 200));
     name.addEventListener("change", () => bringAddress().catch(() => {}));
 
-    // Another account has another printer and return address: open the
+    // Another account has another printer: open the
     // page on it, with what was typed.
     form.elements.account?.addEventListener?.("change", () => {
       const q = new URLSearchParams({ account: account(), payee: name.value, address: address.value });
+      if (form.elements.return?.value) q.set("return", form.elements.return.value);
       location.assign(`/envelope?${q}`);
     });
   }

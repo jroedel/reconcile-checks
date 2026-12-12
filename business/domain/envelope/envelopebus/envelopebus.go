@@ -66,9 +66,9 @@ type Draft struct {
 	Address []string
 	Kept    bool
 
-	// Return is whether the return-address box starts ticked: the
-	// account's setting, and only when it has a return address.
-	Return bool
+	// ReturnID is the return address the envelope starts with: the
+	// computer's default, empty for none (docs/06, "The envelope").
+	ReturnID string
 }
 
 // Draft is the envelope for a printed check.
@@ -88,8 +88,7 @@ func (b *Business) Draft(ctx context.Context, account string, number int) (Draft
 	return d, nil
 }
 
-// DraftFor is an envelope on its own, to name, through account's printer
-// with its return address. A name with an address kept comes with it.
+// DraftFor is an envelope on its own, to name, through account's printer. A name with an address kept comes with it.
 func (b *Business) DraftFor(ctx context.Context, account, name string) (Draft, error) {
 	acct, err := b.cfg.Settings.Account(account)
 	if err != nil {
@@ -101,10 +100,15 @@ func (b *Business) DraftFor(ctx context.Context, account, name string) (Draft, e
 		return Draft{}, err
 	}
 
+	all, err := b.cfg.Settings.Settings()
+	if err != nil {
+		return Draft{}, err
+	}
+
 	d := Draft{
 		Account: acct, Printer: p, Feed: p.Envelope(),
-		Name:   strings.TrimSpace(name),
-		Return: acct.EnvelopeReturnAddress && len(acct.ReturnAddress) > 0,
+		Name:     strings.TrimSpace(name),
+		ReturnID: all.DefaultReturnAddress,
 	}
 
 	kept, ok, err := b.cfg.Payees.Address(ctx, name)
@@ -161,11 +165,11 @@ func To(name string, address []string) []string {
 	return to
 }
 
-// Paper is the envelope to to, with the account's return address when
-// withReturn: as it will be printed, wide, not yet turned onto its paper.
+// Paper is the envelope to to, with the return address returnID names (none
+// for empty): as it will be printed, wide, not yet turned onto its paper.
 // What doesn't fit is refused with which field and why.
-func (b *Business) Paper(account string, to []string, withReturn bool) (layoutbus.Envelope, render.Doc, error) {
-	e, from, err := b.lines(account, to, withReturn)
+func (b *Business) Paper(to []string, returnID string) (layoutbus.Envelope, render.Doc, error) {
+	e, from, err := b.lines(to, returnID)
 	if err != nil {
 		return e, render.Doc{}, err
 	}
@@ -178,7 +182,7 @@ func (b *Business) Paper(account string, to []string, withReturn bool) (layoutbu
 // Preview is the envelope as the page's picture shows it: the paper with
 // the envelope's edge, and nothing printed on it beforehand. Nobody to send
 // it to yet is a blank envelope, not a refusal: the page opens that way.
-func (b *Business) Preview(account string, to []string, withReturn bool) (render.Doc, error) {
+func (b *Business) Preview(to []string, returnID string) (render.Doc, error) {
 	if len(to) == 0 {
 		e, err := layoutbus.LoadEnvelope(settingsbus.Envelope)
 		if err != nil {
@@ -188,7 +192,7 @@ func (b *Business) Preview(account string, to []string, withReturn bool) (render
 		return e.Preview(nil, nil)
 	}
 
-	e, from, err := b.lines(account, to, withReturn)
+	e, from, err := b.lines(to, returnID)
 	if err != nil {
 		return render.Doc{}, err
 	}
@@ -196,9 +200,11 @@ func (b *Business) Preview(account string, to []string, withReturn bool) (render
 	return e.Preview(to, from)
 }
 
-// lines is the envelope, and the return address to print on it (none
-// unless withReturn), once both are known to fit.
-func (b *Business) lines(account string, to []string, withReturn bool) (layoutbus.Envelope, []string, error) {
+// lines is the envelope, and the return address to print on it (none unless
+// returnID names one), once both are known to fit. An address fits the
+// envelope when it is saved, but the two must fit together too: a long
+// recipient beside a return address can be refused when each alone is not.
+func (b *Business) lines(to []string, returnID string) (layoutbus.Envelope, []string, error) {
 	e, err := layoutbus.LoadEnvelope(settingsbus.Envelope)
 	if err != nil {
 		return e, nil, err
@@ -214,20 +220,20 @@ func (b *Business) lines(account string, to []string, withReturn bool) (layoutbu
 		return e, nil, refused(err)
 	}
 
-	if !withReturn {
+	if returnID == "" {
 		return e, nil, nil
 	}
 
-	acct, err := b.cfg.Settings.Account(account)
+	addr, err := b.cfg.Settings.ReturnAddress(returnID)
+	if errors.Is(err, settingsbus.ErrNoReturnAddress) {
+		return e, nil, Invalid{Field: "return", Sentence: "That return address was removed. Choose another."}
+	}
+
 	if err != nil {
 		return e, nil, err
 	}
 
-	if len(acct.ReturnAddress) == 0 {
-		return e, nil, Invalid{Field: "return", Sentence: acct.Name + " has no return address. Add one on its page in Settings, or leave the box unticked."}
-	}
-
-	if _, err := e.Paper(to, acct.ReturnAddress); err != nil {
+	if _, err := e.Paper(to, addr.Lines); err != nil {
 		if inv, ok := errors.AsType[Invalid](refused(err)); ok {
 			inv.Field = "return"
 			return e, nil, inv
@@ -236,7 +242,7 @@ func (b *Business) lines(account string, to []string, withReturn bool) (layoutbu
 		return e, nil, err
 	}
 
-	return e, acct.ReturnAddress, nil
+	return e, addr.Lines, nil
 }
 
 // refused is a layout's refusal said of the page's fields: the name is the
@@ -290,9 +296,9 @@ type Request struct {
 	// Number is the check it is mailed with; 0 for an envelope on its own.
 	Number int
 
-	Name    string
-	Address []string
-	Return  bool
+	Name     string
+	Address  []string
+	ReturnID string // the return address chosen; empty for none
 
 	// TrayReady is the person saying the checks are out of the tray and one
 	// envelope is in. The printer doesn't check what is in the tray
@@ -322,7 +328,7 @@ func (b *Business) Print(ctx context.Context, r Request) (printbus.Sent, error) 
 
 	to := To(r.Name, r.Address)
 
-	e, paper, err := b.Paper(r.Account, to, r.Return)
+	e, paper, err := b.Paper(to, r.ReturnID)
 	if err != nil {
 		return printbus.Sent{}, err
 	}
@@ -352,7 +358,7 @@ func (b *Business) Print(ctx context.Context, r Request) (printbus.Sent, error) 
 func (b *Business) Keep(ctx context.Context, payee, name string, address []string) error {
 	to := To(name, address)
 
-	if _, _, err := b.lines("", to, false); err != nil {
+	if _, _, err := b.lines(to, ""); err != nil {
 		return err
 	}
 

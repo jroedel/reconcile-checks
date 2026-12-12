@@ -1,7 +1,9 @@
 package booksbus_test
 
 import (
+	"bytes"
 	"errors"
+	"fmt"
 	"net/http"
 	"net/url"
 	"path/filepath"
@@ -242,6 +244,87 @@ func TestEachAnswerToASendIsWhatTheRegisterKeeps(t *testing.T) {
 	f.srv.SetAccounts()
 
 	if _, err := f.books.Send(t.Context(), outgoing(1046, 10_00, "Payee A"), png); !isRefused(err, "no longer offers") {
+		t.Errorf("gone: %#v", err)
+	}
+}
+
+func TestEachAnswerToAFileIsWhatTheQueueNeeds(t *testing.T) {
+	f := setup(t)
+	f.login(t)
+
+	pdf := []byte("%PDF-1.4\n% an invented invoice\n%%EOF\n")
+	file := checkbus.Attachment{Position: 1, Name: "Invoice 8812.pdf", Type: "application/pdf"}
+	c := outgoing(1043, 1234_50, "Payee A")
+
+	// No check yet: the queue sends the check again first.
+	if err := f.books.SendFile(t.Context(), c, file, pdf); !errors.Is(err, checkbus.ErrNoCheck) {
+		t.Errorf("a file for a number Reconcile has no check for: %v", err)
+	}
+
+	if _, err := f.books.Send(t.Context(), c, png); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.books.SendFile(t.Context(), c, file, pdf); err != nil {
+		t.Fatalf("a file: %v", err)
+	}
+
+	docs := f.srv.Checks("acc1")["1043"].Documents
+	if len(docs) != 1 || docs[0].Name != "Invoice 8812.pdf" || docs[0].Type != "application/pdf" || !bytes.Equal(docs[0].Data, pdf) {
+		t.Errorf("Reconcile has %+v", docs)
+	}
+
+	// The answer lost and the file sent again: success, and not kept twice.
+	if err := f.books.SendFile(t.Context(), c, file, pdf); err != nil || len(f.srv.Checks("acc1")["1043"].Documents) != 1 {
+		t.Errorf("a file sent again: %v", err)
+	}
+
+	// Refusals only the person can answer, in Reconcile's words.
+	f.srv.RefuseNextDocument(415, "", "", "That is not a kind of file Reconcile keeps.")
+
+	if err := f.books.SendFile(t.Context(), c, file, pdf); !isRefused(err, "not a kind of file") {
+		t.Errorf("415: %#v", err)
+	}
+
+	f.srv.RefuseNextDocument(403, "", "", "The person's role on this account does not let them add receipts.")
+
+	if err := f.books.SendFile(t.Context(), c, file, pdf); !isRefused(err, "role on this account") {
+		t.Errorf("403: %#v", err)
+	}
+
+	// A check that has all it takes: permanent, so a refusal and not a retry.
+	for i := range reconciletest.MaxDocuments - 1 { // one is there already
+		if err := f.books.SendFile(t.Context(), c, file, fmt.Appendf(slices.Clone(pdf), "%% page %d\n", i)); err != nil {
+			t.Fatalf("file %d: %v", i, err)
+		}
+	}
+
+	if err := f.books.SendFile(t.Context(), c, file, append(pdf, "% one more\n"...)); !isRefused(err, "all one takes") {
+		t.Errorf("too many: %#v", err)
+	}
+
+	// A void check takes none.
+	if err := f.books.Void(t.Context(), "checking-a", 1043); err != nil {
+		t.Fatal(err)
+	}
+
+	if err := f.books.SendFile(t.Context(), c, file, append(pdf, "% another\n"...)); !isRefused(err, "void check takes no documents") {
+		t.Errorf("void: %#v", err)
+	}
+
+	// Reconcile down: not a refusal, so tried again.
+	f.srv.Down(true)
+
+	if err := f.books.SendFile(t.Context(), c, file, pdf); err == nil || isRefused(err, "") || errors.Is(err, checkbus.ErrNoCheck) {
+		t.Errorf("down: %#v", err)
+	}
+
+	f.srv.Down(false)
+
+	// The account gone from the key.
+	f.srv.SetAccounts()
+
+	if err := f.books.SendFile(t.Context(), c, file, pdf); !isRefused(err, "no longer offers") {
 		t.Errorf("gone: %#v", err)
 	}
 }

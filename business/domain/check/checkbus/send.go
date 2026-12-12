@@ -75,8 +75,10 @@ func (e Refused) Error() string { return e.Sentence }
 var ErrSignedOut = errors.New("this computer isn't signed in to Reconcile")
 
 // ErrFilesNotTaken is Reconcile, or this program's client of it, not taking
-// attachments yet. The files stay kept and unsent; nothing is counted, shown
-// as refused or tried again in a loop, and they go the day it does.
+// attachments. The files stay kept and unsent; nothing is counted, shown as
+// refused or tried again in a loop, and they go the day it does. Reconcile
+// takes them now (docs/09, "Attachments") and the real client never answers
+// this; it stays as the way a Sender says so, which the queue is tested on.
 var ErrFilesNotTaken = errors.New("attachments are not taken by Reconcile yet")
 
 // ErrNoCheck is a void of a number Reconcile has no check for: the send

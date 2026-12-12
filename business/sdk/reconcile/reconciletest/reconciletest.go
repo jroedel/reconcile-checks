@@ -65,7 +65,22 @@ type Check struct {
 	URL        string `json:"url"`
 	Image      []byte `json:"-"`
 	Key        string `json:"-"` // which key sent it
+
+	// Documents are the files sent with it, in order (the checks' documents route).
+	Documents []Document `json:"documents"`
 }
+
+// Document is a file sent with a check.
+type Document struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	URL  string `json:"url"`
+	Type string `json:"-"` // the Content-Type it was sent with
+	Data []byte `json:"-"`
+}
+
+// MaxDocuments is how many documents one check takes, as Reconcile's.
+const MaxDocuments = 10
 
 // Link is a transaction a check is attached to.
 type Link struct {
@@ -95,6 +110,8 @@ type Server struct {
 	down     bool             // answering 503 to the API, as Reconcile being deployed
 	next     *answer          // what the next send answers, when a test says
 	sends    int              // how many sends reached it
+	nextDoc  *answer          // what the next document answers, when a test says
+	docs     int              // how many documents reached it
 	accounts []Account
 	grants   map[string]grant  // code → what it was given for
 	keys     map[string]string // key → the device it was made for
@@ -119,6 +136,7 @@ func New(accounts ...Account) *Server {
 	mux.HandleFunc("GET /api/v1/accounts/{account}/checks/{number}", s.authed(s.reaches(s.number)))
 	mux.HandleFunc("GET /api/v1/accounts/{account}/payees", s.authed(s.reaches(s.listPayees)))
 	mux.HandleFunc("POST /api/v1/accounts/{account}/checks", s.authed(s.reaches(s.send)))
+	mux.HandleFunc("POST /api/v1/accounts/{account}/checks/{number}/documents", s.authed(s.reaches(s.document)))
 	mux.HandleFunc("POST /api/v1/accounts/{account}/checks/{number}/void", s.authed(s.reaches(s.void)))
 
 	s.Server = httptest.NewServer(mux)
@@ -220,6 +238,22 @@ func (s *Server) RefuseNextSend(status int, code, field, problem string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.next = &answer{status, code, field, problem}
+}
+
+// RefuseNextDocument has the next document refused, as Reconcile refuses a
+// role that may not add them (403) and so on.
+func (s *Server) RefuseNextDocument(status int, code, field, problem string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.nextDoc = &answer{status, code, field, problem}
+}
+
+// Documents is how many documents have reached it, refused ones included.
+func (s *Server) Documents() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	return s.docs
 }
 
 // Checks is the account's checks, by number.
@@ -607,6 +641,80 @@ func (s *Server) void(w http.ResponseWriter, r *http.Request) {
 	}
 }
 
+// document is Reconcile's route for a file sent with a check already sent:
+// kept after the check's own image, one to a request. The same bytes among
+// the check's documents are "already_there", by content and not by name.
+func (s *Server) document(w http.ResponseWriter, r *http.Request) {
+	s.mu.Lock()
+	s.docs++
+	next := s.nextDoc
+	s.nextDoc = nil
+	s.mu.Unlock()
+
+	if next != nil {
+		Refuse(w, next.status, next.code, next.field, next.problem)
+		return
+	}
+
+	name := r.URL.Query().Get("name")
+	if name == "" {
+		Refuse(w, http.StatusBadRequest, "", "name", "Give the file's name as ?name=, such as invoice-4471.pdf.")
+		return
+	}
+
+	data, err := io.ReadAll(io.LimitReader(r.Body, 20<<20+1))
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	n, _ := number(r.PathValue("number"))
+	c := s.book(r.PathValue("account")).checks[n]
+
+	switch {
+	case err != nil:
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	case c == nil:
+		Refuse(w, http.StatusNotFound, "no_check", "number", "No check in this account has that number. Nothing was voided.")
+		return
+	case c.State == "void":
+		Refuse(w, http.StatusConflict, "voided", "number", "That check was voided: a void check takes no documents. Nothing was kept.")
+		return
+	case len(data) > 20<<20:
+		Refuse(w, http.StatusRequestEntityTooLarge, "", "", "That file is larger than 20 MB, the most Reconcile keeps. Nothing was kept.")
+		return
+	}
+
+	switch http.DetectContentType(data) {
+	case "image/png", "image/jpeg", "image/webp", "application/pdf":
+	default:
+		Refuse(w, http.StatusUnsupportedMediaType, "", "", "A document is a PNG, JPEG, WebP or HEIC picture, or a PDF, and this file is none of them, by its content. Nothing was kept.")
+		return
+	}
+
+	for _, d := range c.Documents {
+		if bytes.Equal(d.Data, data) {
+			write(w, http.StatusOK, map[string]any{"outcome": "already_there", "document": d, "documents": c.Documents, "check": c.view()})
+			return
+		}
+	}
+
+	if len(c.Documents) >= MaxDocuments {
+		write(w, http.StatusConflict, map[string]any{
+			"error": map[string]string{"field": "number", "problem": "That check has 10 documents, which is all one takes. Nothing was kept. Sending it again will not help."},
+			"code":  "too_many_documents", "max": MaxDocuments,
+		})
+
+		return
+	}
+
+	d := Document{ID: random(), Name: name, Type: r.Header.Get("Content-Type"), Data: data}
+	d.URL = s.URL + "/receipts/" + d.ID
+	c.Documents = append(c.Documents, d)
+
+	write(w, http.StatusCreated, map[string]any{"outcome": "added", "document": d, "documents": c.Documents, "check": c.view()})
+}
+
 // figures is cents as Reconcile writes an amount: 1234.50.
 func figures(c money.Cents) string {
 	return strconv.FormatInt(int64(c)/100, 10) + "." + fmt.Sprintf("%02d", int64(c)%100)
@@ -621,6 +729,10 @@ func (c *Check) view() Check {
 	v := *c
 	if v.AttachedTo == nil {
 		v.AttachedTo = []Link{}
+	}
+
+	if v.Documents == nil {
+		v.Documents = []Document{}
 	}
 
 	return v

@@ -56,6 +56,17 @@ type Check struct {
 		URL string `json:"url"`
 	} `json:"attached_to"`
 	URL string `json:"url"`
+
+	// Documents are the files sent with it, in the order sent.
+	Documents []Document `json:"documents"`
+}
+
+// Document is a file sent with a check: an ordinary receipt on Reconcile's
+// side, tied to the check until the check is attached.
+type Document struct {
+	ID   string `json:"id"`
+	Name string `json:"name"`
+	URL  string `json:"url"`
 }
 
 // The states a number can be in (docs/09, "Asking about the number before
@@ -184,4 +195,42 @@ func (c *Client) Void(ctx context.Context, key, account string, number int) (Che
 	err = c.do(r, key, &out)
 
 	return out.Check, err
+}
+
+// The outcomes of a document Reconcile took.
+const (
+	DocumentAdded = "added"
+	// DocumentAlreadyThere is the same bytes already among the check's
+	// documents: a retry after a lost answer, recognised by content and not
+	// by name. It is a success.
+	DocumentAlreadyThere = "already_there"
+)
+
+// Added is a document Reconcile took.
+type Added struct {
+	Outcome   string     `json:"outcome"`
+	Document  Document   `json:"document"`
+	Documents []Document `json:"documents"`
+	Check     Check      `json:"check"`
+}
+
+// SendDocument sends one file for a check already sent, as the body of the
+// request with its type, one at a time and in the order they should be read
+// (docs/09, "Attachments"). A refusal is a Refusal, whose Code says which:
+// no_check, voided, too_many_documents or not_checking, and 413, 415 and 403
+// by their status, all in sentences Reconcile wrote.
+func (c *Client) SendDocument(ctx context.Context, key, account string, number int, name, contentType string, data []byte) (Added, error) {
+	r, err := http.NewRequestWithContext(ctx, http.MethodPost,
+		fmt.Sprintf("%s/api/v1/accounts/%s/checks/%d/documents?%s", c.base, url.PathEscape(account), number, url.Values{"name": {name}}.Encode()),
+		bytes.NewReader(data))
+	if err != nil {
+		return Added{}, err
+	}
+
+	r.Header.Set("Content-Type", contentType)
+
+	var a Added
+	err = c.do(r, key, &a)
+
+	return a, err
 }

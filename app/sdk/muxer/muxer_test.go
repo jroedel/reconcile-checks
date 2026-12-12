@@ -6,10 +6,12 @@ import (
 	"encoding/base64"
 	"io"
 	"log/slog"
+	"maps"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -1599,10 +1601,9 @@ func between(s, from, to string) string {
 	return v
 }
 
-// A check's files are shown where the check is: on its page with where each
-// one is, and on the Checks screen as a count and as "waiting for Reconcile".
-// Reconcile takes no files yet, so after the check is sent they wait.
-func TestTheChecksScreenShowsTheFiles(t *testing.T) {
+// A check's files go to Reconcile after it, and are shown where the check is:
+// on its page, with where each one is, and on the Checks screen as a count.
+func TestTheFilesGoToReconcileAndTheChecksScreenShowsThem(t *testing.T) {
 	t.Parallel()
 
 	f := setup(t)
@@ -1615,20 +1616,30 @@ func TestTheChecksScreenShowsTheFiles(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	draft := checkbus.NewDraft()
 	pdf := []byte("%PDF-1.4\n% an invented invoice\n%%EOF\n")
+	png := append([]byte("\x89PNG\r\n\x1a\n"), make([]byte, 32)...)
 
-	if w := f.upload(draft, "Invoice 8812.pdf", pdf, true); w.Code != http.StatusOK {
-		t.Fatalf("a file: %d\n%s", w.Code, w.Body)
+	write := func(number string, files map[string][]byte) {
+		t.Helper()
+
+		draft := checkbus.NewDraft()
+
+		for _, name := range slices.Sorted(maps.Keys(files)) {
+			if w := f.upload(draft, name, files[name], true); w.Code != http.StatusOK {
+				t.Fatalf("a file: %d\n%s", w.Code, w.Body)
+			}
+		}
+
+		yes := check(number)
+		yes["draft"] = []string{draft}
+		yes["answered"] = []string{"new-payee=payee a plumbing"}
+
+		if w := f.post(t, "/checks", yes); w.Code != http.StatusSeeOther {
+			t.Fatalf("printing: %d\n%s", w.Code, w.Body)
+		}
 	}
 
-	yes := check("1043")
-	yes["draft"] = []string{draft}
-	yes["answered"] = []string{"new-payee=payee a plumbing"}
-
-	if w := f.post(t, "/checks", yes); w.Code != http.StatusSeeOther {
-		t.Fatalf("printing: %d\n%s", w.Code, w.Body)
-	}
+	write("1043", map[string][]byte{"Invoice 8812.pdf": pdf})
 
 	// Printed, not yet said to be: the check is not sent, so neither is the file.
 	if page := f.get(t, "/checks/checking-a/1043"); !strings.Contains(page, "Invoice 8812.pdf") ||
@@ -1636,21 +1647,59 @@ func TestTheChecksScreenShowsTheFiles(t *testing.T) {
 		t.Errorf("the check's page before it is confirmed:\n%s", page)
 	}
 
+	if f.books.Documents() != 0 {
+		t.Fatal("a file reached Reconcile before its check")
+	}
+
 	f.post(t, "/checks/checking-a/1043/printed", url.Values{})
 	f.post(t, "/checks/send", url.Values{})
 
+	// The check, then its file, as the body, with its name.
+	got := f.books.Checks("acc1")["1043"].Documents
+	if len(got) != 1 || got[0].Name != "Invoice 8812.pdf" || !bytes.Equal(got[0].Data, pdf) || got[0].Type != "application/pdf" {
+		t.Fatalf("what Reconcile has of 1043's files: %+v", got)
+	}
+
 	page := f.get(t, "/checks/checking-a/1043")
-	if !strings.Contains(page, "Invoice 8812.pdf") || !strings.Contains(page, "waiting for Reconcile") || strings.Contains(page, "refused") {
+	if !strings.Contains(page, "Invoice 8812.pdf") || !strings.Contains(page, "sent to Reconcile") || strings.Contains(page, "refused") {
 		t.Errorf("the sent check's page:\n%s", page)
 	}
 
-	list := f.get(t, "/checks")
-	if !strings.Contains(list, "1 file, 0 sent") || !strings.Contains(list, "1 file waiting for Reconcile.") {
+	if list := f.get(t, "/checks"); !strings.Contains(list, "1 file, 1 sent") || strings.Contains(list, "waiting for Reconcile.") {
 		t.Errorf("the Checks screen:\n%s", list)
 	}
 
-	// The waiting file does not make its check one that waits.
-	if !strings.Contains(list, "Waiting for Reconcile (0)") {
+	// Sending again is safe: nothing is sent twice, and the check is as it was.
+	f.post(t, "/checks/send", url.Values{})
+
+	if n := len(f.books.Checks("acc1")["1043"].Documents); n != 1 {
+		t.Errorf("1043 has %d documents after another pass", n)
+	}
+
+	// A file Reconcile refuses: the check stays sent, the other file goes,
+	// and the page says which was refused, in Reconcile's words.
+	write("1044", map[string][]byte{"a.pdf": pdf, "b.png": png})
+	f.books.RefuseNextDocument(http.StatusUnsupportedMediaType, "", "", "That is not a kind of file Reconcile keeps, by its content. Nothing was kept.")
+	f.post(t, "/checks/checking-a/1044/printed", url.Values{}) // sends it, and its files, at once
+
+	if got := f.books.Checks("acc1")["1044"].Documents; len(got) != 1 || got[0].Name != "b.png" {
+		t.Fatalf("what Reconcile has of 1044's files: %+v", got)
+	}
+
+	page = f.get(t, "/checks/checking-a/1044")
+	if !strings.Contains(page, "Reconcile has it, but refused a file: a.pdf: That is not a kind of file Reconcile keeps") {
+		t.Errorf("the page of a check with a refused file:\n%s", page)
+	}
+
+	// Send now tries the refused file again, as it does a refused check.
+	f.post(t, "/checks/send", url.Values{})
+
+	if got := f.books.Checks("acc1")["1044"].Documents; len(got) != 2 {
+		t.Errorf("Send now didn't send the file that was refused: %+v", got)
+	}
+
+	// A waiting file never makes its check one that waits.
+	if list := f.get(t, "/checks"); !strings.Contains(list, "Waiting for Reconcile (0)") {
 		t.Errorf("a check with a file waiting is counted as unsent:\n%s", list)
 	}
 }

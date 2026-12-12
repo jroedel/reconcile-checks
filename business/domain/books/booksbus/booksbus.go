@@ -182,13 +182,26 @@ func (b *Business) Send(ctx context.Context, c checkbus.Check, image []byte) (ch
 	return checkbus.Receipt{Outcome: sent.Outcome, ID: sent.Check.ID, URL: sent.Check.URL}, nil
 }
 
-// SendFile is the seam for a check's attachments, and says what is true
-// today: Reconcile has no way to take one for a check already sent, and its
-// contract is its own to write (docs/09, "Attachments"; jroedel/reconcile#184).
-// The files stay kept and unsent until this sends them, which is the only
-// thing that changes when it can.
-func (b *Business) SendFile(context.Context, checkbus.Check, checkbus.Attachment, []byte) error {
-	return checkbus.ErrFilesNotTaken
+// SendFile sends one of a check's attachments, after the check was taken
+// (docs/09, "Attachments"). Taken before is taken: Reconcile recognises the
+// same bytes and answers success, so a retry after a lost answer is safe. A
+// check Reconcile has no record of is ErrNoCheck, which sends the check
+// again first; everything else Reconcile refuses (a void check, a check
+// that has all the documents it takes, a file too large or of a kind it
+// won't keep, a role that may not add them) is a Refused with Reconcile's own
+// sentence, for the person.
+func (b *Business) SendFile(ctx context.Context, c checkbus.Check, a checkbus.Attachment, data []byte) error {
+	id, err := b.id(c.Account)
+	if err != nil {
+		return err
+	}
+
+	err = b.cfg.SignIn.SendDocument(ctx, id, c.Number, a.Name, a.Type, data)
+	if ref, ok := errors.AsType[reconcile.Refusal](err); ok && ref.Code == "no_check" {
+		return checkbus.ErrNoCheck
+	}
+
+	return refused(err)
 }
 
 // Void voids the account's check with the number.

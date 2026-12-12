@@ -132,46 +132,46 @@ whose void has not been sent.
 
 ## Attachments
 
-**Not in Reconcile yet, and no route is named here on purpose.** A check may
-carry up to 10 supporting files ([06](06-writing-a-check.md),
-"Attachments"), and Reconcile's send takes one image and has no way to add a
-file to a check that was sent. What the contract will be is Reconcile's to
-say; it is asked for in a pull request there, and this section is rewritten
-from its code when it is built, as the rest of this document was.
+A check may carry up to 10 supporting files ([06](06-writing-a-check.md),
+"Attachments"). Reconcile took the contract proposed in
+[reconcile#184](https://github.com/jroedel/reconcile/issues/184) and built it
+(its `docs/checks.md`, "Documents sent with a check"); this section is this
+program's view of it, and Reconcile's code wins when they differ.
 
-What this program needs of it, and nothing more:
-
-1. **Add a file to a check already sent**, found by the account and the
-   check's number. The program sends the check first, as today, and each file
-   after it, one at a time, in order. Adding to the check, not sending the
-   check again, keeps the send as it is and keeps an older Reconcile working.
-2. **A file sent again is harmless.** The program sends again after any
-   answer it did not get, as it does the check. How Reconcile recognises the
-   same file (its bytes, say) is Reconcile's choice; the program can supply
-   what is asked, as it has the file.
-3. **Limits stated by Reconcile**: how many files a check may carry (the
-   program offers 10), how large each may be and of what types (the program
-   offers what the send takes: PNG, JPEG, WebP, HEIC and PDF, 20 MB). A
-   refusal says which limit, as a sentence, so the page can show it as
-   Reconcile wrote it.
-4. **The files are on the same receipt as the check's image**, after it.
-5. **The answers that differ from a send**: a number with no check (the send
-   never arrived), a check that is void, a role that may not add files, an
-   account gone from the key. Each is a code the program can act on, as the
-   send's are.
-
-What the program does, whatever the shape:
+`POST /api/v1/accounts/{account}/checks/{number}/documents?name=<file name>`,
+the file as the body with its own `Content-Type`, behind the `checks` scope.
+The program sends the check first and each file after it, **one at a time,
+in the order the person chose**.
 
 | Answer | The program |
 |---|---|
-| Taken, or taken before | Marks that file sent; goes on to the next |
-| Refused for that file | Keeps it unsent with Reconcile's sentence; goes on to the next, and the check stays sent |
-| No check with the number | Sends the check, then the file again |
+| `201 {outcome: "added", document, documents, check}` | Marks the file sent; goes on to the next |
+| `200 {outcome: "already_there", …}` | The same bytes were sent with this check before (recognised by content, not name): a retry after a lost answer. Marks it sent, as success |
+| `404`, `code: "no_check"` | No check has the number: the send never arrived. Sends the check again, then the file |
+| `409`, `code: "voided"` | The check is void: refused, with Reconcile's sentence. (A void check's files are not sent at all, so this is only a void Reconcile has and this computer does not) |
+| `409`, `code: "too_many_documents"`, `max` | The check has all it takes. Permanent: refused, with Reconcile's sentence, and not tried again by itself |
+| `413`, `415` | Over 20 MB, or not PNG, JPEG, WebP, HEIC or PDF by its content: refused, with Reconcile's sentence naming the limit |
+| `403` | The role may not add receipts on the account: refused, with its sentence |
+| `404` with field `account` | The account is gone from the key, as on every route: refused as the send is |
+| `422`, `code: "not_checking"` | As for sending a check |
 | `401`, no answer, `5xx` | Keeps it to send, in order, with the wait the check has |
 
-**Reconcile cannot take files yet** is a state the program has: it keeps
-every file and says on the Checks screen that they wait for Reconcile,
-without trying again in a loop. The check itself is sent as ever.
+A refused file keeps Reconcile's sentence, with the file's name before it, and
+the other files go on; the check stays sent. **Send now** tries a refused file
+again, as it does a refused check.
+
+**On Reconcile's site** a file is an ordinary receipt, not a page of the check
+image. While the check is outstanding it is tied to the check, out of the
+waiting list, and shown on the check's page; when the check is attached to its
+transaction the files are attached to the same one, after the check. A check
+already attached puts a new file on its transaction at once. A void or removed
+check frees its files into the waiting list.
+
+**Limits**: 10 files, 20 MB each, the types above. `GET
+/api/v1/checks/accounts` also answers `documents: {max, max_bytes, types}`;
+this program holds the same numbers as constants (`checkbus.MaxAttachments`,
+`MaxAttachmentSize`) and does not read them yet, so a change there needs one
+here. The file's name goes as `?name=`, as the person had it, cleaned.
 
 ## The stub note, and currency
 
@@ -205,9 +205,9 @@ what was built instead (2026-11-20):
 
 ## Open questions
 
-1. **The attachments' route and rules** are Reconcile's to decide
-   ("Attachments"); asked for in its own repository. Until it is built, no
-   shape is assumed here.
-2. **Files of a check voided before it was sent**
-   ([06](06-writing-a-check.md), "Open questions"), and so what Reconcile does
-   with a file for a void check.
+1. **Reading the limits** from `GET /api/v1/checks/accounts`
+   (`documents: {max, max_bytes, types}`) instead of holding them. Held for
+   now; the form refuses on its own numbers, which match Reconcile's.
+2. **Files of a check voided before it was sent** are not sent, decided in
+   the first build ([06](06-writing-a-check.md), "Open questions"); Reconcile
+   refuses a file for a void check with `409 voided` in any case.

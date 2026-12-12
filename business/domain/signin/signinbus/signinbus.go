@@ -441,6 +441,18 @@ func (b *Business) Send(ctx context.Context, account string, out reconcile.Outgo
 	return s, b.answered(err)
 }
 
+// SendDocument sends one file for a check Reconcile has.
+func (b *Business) SendDocument(ctx context.Context, account string, number int, name, contentType string, data []byte) error {
+	key, err := b.usable()
+	if err != nil {
+		return err
+	}
+
+	_, err = b.cfg.Client.SendDocument(ctx, key, account, number, name, contentType, data)
+
+	return b.answered(err)
+}
+
 // Void voids a check on one of Reconcile's accounts.
 func (b *Business) Void(ctx context.Context, account string, number int) error {
 	key, err := b.usable()

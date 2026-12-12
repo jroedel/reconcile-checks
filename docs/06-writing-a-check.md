@@ -137,9 +137,8 @@ knows shows as new, as the question on Print already treats it.
 
 ## Attachments
 
-*Built: picking, keeping, and showing them on this form. Sending them to
-Reconcile waits for Reconcile ([09](09-reconcile-api.md), "Attachments"); the
-files stay kept and unsent until then.* The paper that justifies a check (the invoice, the
+*Built, and sent to Reconcile ([09](09-reconcile-api.md), "Attachments").*
+The paper that justifies a check (the invoice, the
 quote, the receipt) is picked on this form and goes to Reconcile with the
 check, so that whoever looks at the charge later sees the check and why it
 was written ([07](07-the-image.md), "Attachments").

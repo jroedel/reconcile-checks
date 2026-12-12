@@ -583,3 +583,15 @@ lines = "Rectory\n3 Sample Ln."
 		t.Errorf("a default that names none is %q", s.DefaultReturnAddress)
 	}
 }
+
+// Settings' own addresses are not left for a return address to take.
+func TestAReturnAddressIsNeverCalledNewOrDefault(t *testing.T) {
+	b, _ := setup(t, "")
+
+	for _, label := range []string{"New", "Default"} {
+		a, err := b.SaveReturnAddress(settingsbus.ReturnAddress{Label: label, Lines: lines("Somewhere")}, false)
+		if err != nil || a.ID == "new" || a.ID == "default" || !strings.HasPrefix(a.ID, strings.ToLower(label)+"-") {
+			t.Errorf("%s: %+v, %v", label, a, err)
+		}
+	}
+}

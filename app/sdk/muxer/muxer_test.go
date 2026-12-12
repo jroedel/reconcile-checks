@@ -1805,3 +1805,104 @@ func TestTheReturnAddressIsChosenOnTheEnvelopeStep(t *testing.T) {
 		t.Errorf("an envelope with a removed return address: %d\n%s", w.Code, w.Body)
 	}
 }
+
+// Return addresses are added, changed, made the default and removed from
+// Settings, on pages that look like the printers' and accounts', and every
+// write is checked for where it came from.
+func TestSettingUpReturnAddresses(t *testing.T) {
+	t.Parallel()
+
+	f := setup(t)
+	f.account(t)
+
+	if page := f.get(t, "/settings"); !strings.Contains(page, "No return addresses. Envelopes print without one") {
+		t.Errorf("Settings with none:\n%s", page)
+	}
+
+	if page := f.get(t, "/settings/return-addresses/new"); !strings.Contains(page, "Add a return address") || !strings.Contains(page, `name="make_default"`) {
+		t.Errorf("the form to add:\n%s", page)
+	}
+
+	// Too long for the envelope: said beside the field, and nothing kept.
+	long := url.Values{"lines": {strings.Repeat("Organization ", 12)}}
+	if w := f.post(t, "/settings/return-addresses", long); w.Code != http.StatusUnprocessableEntity ||
+		!strings.Contains(w.Body.String(), "first line of the return address is too long") || !strings.Contains(w.Body.String(), `aria-invalid="true"`) {
+		t.Errorf("a line too long: %d\n%s", w.Code, w.Body)
+	}
+
+	// Added, as the default.
+	w := f.post(t, "/settings/return-addresses", url.Values{"lines": {"Organization A\n1 Example Rd.\nTown, ST 00000"}, "make_default": {"1"}})
+	if w.Code != http.StatusSeeOther || !strings.HasPrefix(w.Header().Get("Location"), "/settings?saved=return-address") {
+		t.Fatalf("adding: %d %q\n%s", w.Code, w.Header().Get("Location"), w.Body)
+	}
+
+	page := f.get(t, "/settings?saved=return-address")
+	for _, want := range []string{">Saved.</p>", `href="/settings/return-addresses/organization-a">Organization A</a>`, "1 Example Rd.", "Envelopes start with this one.", "Use none by default"} {
+		if !strings.Contains(page, want) {
+			t.Errorf("Settings after adding lacks %q:\n%s", want, page)
+		}
+	}
+
+	// A second, with a name; the default is then moved to it with one click.
+	if w := f.post(t, "/settings/return-addresses", url.Values{"label": {"Rectory"}, "lines": {"Rectory\n2 Sample Ln."}}); w.Code != http.StatusSeeOther {
+		t.Fatalf("adding the second: %d\n%s", w.Code, w.Body)
+	}
+
+	if w := f.post(t, "/settings/return-addresses/default", url.Values{"id": {"rectory"}}); w.Code != http.StatusSeeOther {
+		t.Fatalf("making it the default: %d", w.Code)
+	}
+
+	if page := f.get(t, "/settings?saved=default"); !strings.Contains(page, "Envelopes now start with Rectory.") {
+		t.Errorf("after changing the default:\n%s", page)
+	}
+
+	// Edited: the name changes, the address in the URL does not.
+	if page := f.get(t, "/settings/return-addresses/rectory"); !strings.Contains(page, "2 Sample Ln.") || !strings.Contains(page, "Remove Rectory") {
+		t.Errorf("the page of one kept:\n%s", page)
+	}
+
+	if w := f.post(t, "/settings/return-addresses", url.Values{"id": {"rectory"}, "label": {"The rectory"}, "lines": {"Rectory\n2 Sample Ln."}}); w.Code != http.StatusSeeOther {
+		t.Fatalf("editing: %d\n%s", w.Code, w.Body)
+	}
+
+	if page := f.get(t, "/settings/return-addresses/rectory"); !strings.Contains(page, "<h1>The rectory</h1>") {
+		t.Errorf("the rename didn't keep the address:\n%s", page)
+	}
+
+	// None by default, then the default removed.
+	if w := f.post(t, "/settings/return-addresses/default", url.Values{"id": {""}}); w.Code != http.StatusSeeOther {
+		t.Fatalf("none by default: %d", w.Code)
+	}
+
+	if page := f.get(t, "/settings?saved=default-none"); !strings.Contains(page, "Envelopes now start with no return address.") || strings.Contains(page, "Use none by default") {
+		t.Errorf("none by default:\n%s", page)
+	}
+
+	f.post(t, "/settings/return-addresses/default", url.Values{"id": {"rectory"}})
+
+	if w := f.post(t, "/settings/return-addresses/rectory/remove", url.Values{}); w.Code != http.StatusSeeOther || !strings.Contains(w.Header().Get("Location"), "saved=return-address-removed-default") {
+		t.Fatalf("removing the default: %d %q", w.Code, w.Header().Get("Location"))
+	}
+
+	if page := f.get(t, "/settings?saved=return-address-removed-default"); !strings.Contains(page, "Removed. Envelopes now start with no return address.") || strings.Contains(page, "The rectory") {
+		t.Errorf("after removing the default:\n%s", page)
+	}
+
+	// One that isn't there.
+	for _, r := range []req{
+		{method: "GET", path: "/settings/return-addresses/rectory", session: true},
+	} {
+		if w := f.do(r); w.Code != http.StatusNotFound {
+			t.Errorf("%s %s: %d", r.method, r.path, w.Code)
+		}
+	}
+
+	if w := f.post(t, "/settings/return-addresses/rectory/remove", url.Values{}); w.Code != http.StatusNotFound {
+		t.Errorf("removing one twice: %d", w.Code)
+	}
+
+	// A write from nowhere is refused, whatever it asks.
+	if w := f.do(req{method: "POST", path: "/settings/return-addresses/default", session: true, form: url.Values{"id": {""}}}); w.Code != http.StatusForbidden && w.Code != http.StatusUnauthorized {
+		t.Errorf("a write without the form token or origin: %d", w.Code)
+	}
+}

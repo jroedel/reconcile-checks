@@ -1,0 +1,40 @@
+{{define "title"}}{{if .Data.New}}Add a return address{{else}}{{.Data.Address.Label}}{{end}} · Reconcile Checks{{end}}
+{{define "content"}}
+{{with .Data}}
+<h1>{{if .New}}Add a return address{{else}}{{.Address.Label}}{{end}}</h1>
+{{if .Error}}<p class="notice" role="alert">{{.Error}}</p>{{end}}
+
+<form method="post" action="/settings/return-addresses">
+<input type="hidden" name="form_token" value="{{$.FormToken}}">
+{{if not .New}}<input type="hidden" name="id" value="{{.Address.ID}}">{{end}}
+
+<div class="field">
+<label for="lines">Return address</label>
+<textarea id="lines" name="lines" rows="4" required{{if eq .Field "lines"}} aria-invalid="true" autofocus{{end}}>{{.Lines}}</textarea>
+<p class="hint">Up to four lines, printed at the top left of an envelope. The first is in small capitals.</p>
+</div>
+
+<div class="field">
+<label for="label">Name</label>
+<input type="text" id="label" name="label" value="{{.Address.Label}}" autocomplete="off"{{if eq .Field "label"}} aria-invalid="true" autofocus{{end}}>
+<p class="hint">Shown in this list and in the envelope's menu. Left empty, the first line is used.</p>
+</div>
+
+{{if .New}}
+<div class="field">
+<label><input type="checkbox" name="make_default" value="1"{{if .MakeDefault}} checked{{end}}> Envelopes start with this one</label>
+</div>
+{{end}}
+
+<button type="submit">{{if .New}}Add the return address{{else}}Save{{end}}</button>
+</form>
+
+{{if not .New}}
+<form method="post" action="/settings/return-addresses/{{.Address.ID}}/remove" class="aside">
+<input type="hidden" name="form_token" value="{{$.FormToken}}">
+<button type="submit" class="quiet">Remove {{.Address.Label}}</button>
+</form>
+{{end}}
+<p class="aside"><a href="/settings#return-addresses">Back to Settings</a></p>
+{{end}}
+{{end}}
